@@ -55,6 +55,7 @@ from tz_ps_workflow._graph_blocks import (
     build_graph_with_block,
     find_block_loop,
     find_input_above,
+    find_step_index_from,
     get_block_function,
     get_place,
     get_position_place,
@@ -315,6 +316,9 @@ class GraphEditor:
             self._set_pins_below(step, place)
         else:
             self._set_bridges_to(step.step_id, place)
+        self._put_at(step, place)
+
+    def _put_at(self, step: Step, place: Place) -> None:
         items = read_blocks(self.graph)[place.block]
         self._set_items(place, (*items[: place.index], step, *items[place.index :]))
 
@@ -431,15 +435,15 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        before, taken = self.graph, self._find_flow_to_hand_on(step, place)
+        taken = self._find_flow_to_hand_on(step, place)
         own_reads = self._list_reads_from_above(step.step_id)
         handed = self._read_bridge_sources(moved)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
-        if target == place:
-            self.graph = before
+        if _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
             if operation.readers is Readers.FOLLOW:
-                self._set_bridges_to(step.step_id, replace(place, index=place.index + 1))
+                self._set_bridges_to(step.step_id, target)
+            self._put_at(step, target)
         else:
             self.notes.left.add(step.step_id)
             self._set_bridges_below(step.step_id, taken, place)
@@ -638,6 +642,15 @@ def _build_graph_with_step(graph: WorkflowGraph, step_id: str, step: Step) -> Wo
     items = read_blocks(graph)[place.block]
     return build_graph_with_block(
         graph, place.block, (*items[: place.index], step, *items[place.index + 1 :])
+    )
+
+
+def _has_same_neighbours(items: Items, place: Place, target: Place) -> bool:
+    """Whether a node put at either place of these items has the same steps beside it, as where
+    only a finished-when test stands between the two."""
+    is_in_block = target.block == place.block
+    return is_in_block and find_step_index_from(items, place.index) == find_step_index_from(
+        items, target.index
     )
 
 

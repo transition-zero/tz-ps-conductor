@@ -4,7 +4,7 @@ import importlib
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from mcp.types import CallToolResult, TextContent
@@ -3409,6 +3409,63 @@ def test_a_node_below_a_test_keeps_its_read_when_the_node_above_the_test_changes
     [settle] = [node for node in answer["form"]["steps"] if node["id"] == "settle"]
     assert _get_node(settle["body"], "raise")["input"] == kept
     assert answer["pinned"] == [{"node": "raise", "read": "input", "to": kept}]
+
+
+def _build_loop_with_a_test_between() -> Workflow:
+    """``trim`` names the loop's input, past ``cut``, and ``raise`` reads it past the test."""
+    body = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("raise", set_marginal_cost, generator="gas", cost_per_mwh=3.0)
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+
+def _get_settle_body(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    [settle] = [node for node in answer["form"]["steps"] if node["id"] == "settle"]
+    return cast("list[dict[str, Any]]", settle["body"])
+
+
+@pytest.mark.parametrize("readers", ["follow", "keep"])
+def test_a_node_that_moves_past_a_test_alone_keeps_its_place_in_the_chain(
+    call_tool: CallTool, readers: str
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_with_a_test_between())
+    move = {**_build_move("trim", before="raise"), "readers": readers}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, move))
+
+    # Assert
+    body = _get_settle_body(answer)
+    assert [node["kind"] for node in body] == ["step", "finished_when", "step", "step"]
+    assert "input" not in _get_node(body, "raise")
+    assert (answer["rewired"], answer["pinned"]) == ([], [])
+
+
+def test_a_node_that_moved_past_a_test_still_hands_on_its_input_when_it_leaves(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_with_a_test_between())
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, _build_move("trim", before="raise"), _build_removal("trim"))
+    )
+
+    # Assert
+    loop_input: dict[str, Any] = {"$loop_input": {}}
+    assert _get_node(_get_settle_body(answer), "raise")["input"] == loop_input
+    assert answer["pinned"] == [{"node": "raise", "read": "input", "to": loop_input}]
 
 
 def _build_two_loops() -> Workflow:
