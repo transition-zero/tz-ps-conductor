@@ -120,7 +120,7 @@ operation, of the guard, or of the check saves nothing.
 
 | `op` | Entry |
 |---|---|
-| `add_node` | `{node, position?, readers = "follow"}`. `node` is a step, call, condition, loop until or for each node in the form's JSON, frames with their bodies, or a finished-when test (`kind: "finished_when"`), whose position must be in a loop until's body. A node may leave out `id`, and is given one. |
+| `add_node` | `{node, position?, readers = "follow"}`. `node` is a step, call, condition, loop until or for each node in the form's JSON, frames with their bodies, or a finished-when test (`kind: "finished_when"`), whose position must be in a loop until's body. A node may leave out `id`, and is given one. A node that another node reads by name needs its `id`, because a built id gets a number where its name is taken, and the read then finds the node that has the plain name. |
 | `update_node` | `{id, set?, clear?, new_id?}` for a node, or `{test: {loop, index}, set?}` for a finished-when test. |
 | `move_node` | `{id, position, readers = "follow"}` or `{test: {loop, index}, position}`. |
 | `duplicate_node` | `{id, position?, readers = "follow"}`; the copy goes after the original by default. |
@@ -255,7 +255,11 @@ HTTP. That is row 8 of the API needs log, not something this epic changes.
   - an `add_node` of a test answers its `{loop, index}` as the form stands after the whole
     batch;
   - a loop until is stored with exactly one test, so an index above 0 names a test only
-    inside a batch that adds one before it removes the other.
+    inside a batch that adds one before it removes the other. The count is checked at the end
+    of the batch, also for a loop the batch added. To replace a test, remove the old one first
+    and then add the new one: a new test above the old one takes index 0, so a removal of
+    index 0 after the add takes the new one out;
+  - its `value` is read by the type that its loop carries.
 - **A function** is named by its `name`, **an input** by its `name`, and **a parameter**
   by its `name` inside its function's entry.
 - **A position** is exactly one of:
@@ -485,7 +489,8 @@ committed version is never turned into an error by what follows it.
   returned.
 - **`ids`:** for an `edit_workflow`, the id each `add_node` and `duplicate_node` gave, in
   operation order, and the `{loop, index}` of each test added. A node or a test that a later
-  operation of the batch removed is left out.
+  operation of the batch removed is left out. A test that came in inside an added loop is not
+  listed while it is in that loop, and is once an operation moves it to another.
 - **`rewired` and `pinned`,** as above.
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph
   (`build_workflow_form`), when the whole answer fits the response cap. When it does not,

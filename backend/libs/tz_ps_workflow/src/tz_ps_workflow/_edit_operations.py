@@ -48,8 +48,9 @@ class FinishCheckField(StrEnum):
 @dataclass(frozen=True)
 class FinishCheckId:
     """``index`` counts the finished-when tests of one loop from 0, as the operations before
-    left them. Only a loop with exactly one can be stored, but an edit may add a test before it
-    removes another."""
+    left them. Only a loop with exactly one can be stored, but an edit can leave it with none or
+    several between two operations. To replace a test, remove the old one first: a new one above
+    it takes its index."""
 
     loop_id: str
     index: int

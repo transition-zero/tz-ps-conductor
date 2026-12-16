@@ -22,6 +22,7 @@ from tz_ps_workflow._graph import (
     iterate_graph_steps,
 )
 from tz_ps_workflow._node_statuses import NodeState, NodeStatus, list_node_statuses
+from tz_ps_workflow._open_graph import is_by_position
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._recording_runs import (
     RecordingRowFinder,
@@ -57,6 +58,7 @@ __all__ = [
     "build_written_fields",
     "find_input_name",
     "get_annotations",
+    "is_by_position",
     "list_node_statuses",
     "list_pass_statuses",
     "list_step_calls",

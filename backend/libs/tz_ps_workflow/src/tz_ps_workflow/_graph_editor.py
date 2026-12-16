@@ -28,7 +28,7 @@ from tz_ps_workflow._edit_operations import (
 )
 from tz_ps_workflow._expected_reads import ExpectedReads, Taken, build_renamed_source
 from tz_ps_workflow._finish_check_edits import FinishCheckEditor, NewFinishCheck
-from tz_ps_workflow._graph import Step, WorkflowGraph, iterate_graph_steps, iterate_steps
+from tz_ps_workflow._graph import LoopStep, Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
     Place,
@@ -210,6 +210,9 @@ class GraphEditor:
         self.notes.added |= held
         self.notes.named |= held
         self.notes.given.append(step.step_id)
+        for loop in iterate_steps((step,)):
+            if isinstance(loop, LoopStep):
+                self.notes.given.extend(self._checks.record_loop(loop))
 
     def _validate_free_ids(self, step: Step) -> None:
         taken = {held.step_id for held in iterate_graph_steps(self.graph)}

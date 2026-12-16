@@ -37,7 +37,10 @@ from tz_ps_workflow.errors import NodeNotFoundError, NodePositionError, locate_r
 @dataclass(eq=False)
 class NewFinishCheck:
     """One test that an edit added. It has no id, so this object stands for it while other
-    operations move it."""
+    operations move it. ``came_in`` is the loop that an operation added with the test in it,
+    or None for a test added alone."""
+
+    came_in: str | None = None
 
 
 @dataclass
@@ -71,17 +74,28 @@ class FinishCheckEditor:
             case _:
                 assert_never(operation)
 
+    def record_loop(self, loop: LoopStep) -> list[NewFinishCheck]:
+        """Called once an operation put the loop in. Answers what stands for each test that
+        came in it."""
+        came = [NewFinishCheck(loop.step_id) for _ in loop.finish_checks]
+        self._marks[loop.step_id] = list(came)
+        return came
+
     def record_rename(self, old_id: str, new_id: str) -> None:
         if old_id in self._marks:
             self._marks[new_id] = self._marks.pop(old_id)
+        for mark in {mark for marks in self._marks.values() for mark in marks if mark}:
+            if mark.came_in == old_id:
+                mark.came_in = new_id
 
     def find_id(self, new: NewFinishCheck, step_ids: Collection[str]) -> FinishCheckId | None:
-        """None where the test, or the loop that held it, is no longer among ``step_ids``."""
+        """None where the test, or the loop that held it, is no longer among ``step_ids``, and
+        for a test still in the loop it came in, whose id stands for it."""
         return next(
             (
                 FinishCheckId(loop_id, marks.index(new))
                 for loop_id, marks in self._marks.items()
-                if new in marks and loop_id in step_ids
+                if new in marks and loop_id in step_ids and loop_id != new.came_in
             ),
             None,
         )
@@ -154,7 +168,8 @@ def _get_new_place(graph: WorkflowGraph, position: Position) -> Place:
 def _build_position_refusal(found: str) -> NodePositionError:
     return NodePositionError(
         f"a finished-when test stands in the body of a loop until, and this position is in "
-        f'{found}; name a step of the body, or {{"frame": "<loop id>", "branch": "body"}}'
+        f"{found}; name a step of the body, or "
+        '{"end": {"frame": "<loop id>", "branch": "body"}}'
     )
 
 

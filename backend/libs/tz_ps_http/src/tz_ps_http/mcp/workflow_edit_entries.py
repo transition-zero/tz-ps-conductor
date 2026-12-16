@@ -4,7 +4,7 @@ client in the tool's input schema."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
 from pydantic import MISSING, BaseModel, ConfigDict, Discriminator, Field, JsonValue, Tag
 from tz_ps_workflow import OnLimit
@@ -51,21 +51,24 @@ PositionEntry = AfterEntry | BeforeEntry | StartEntry | EndEntry
 
 
 class AddedStep(WorkflowStepNode):
-    """Without an ``id`` the node gets one built from the step's name."""
+    """Without an ``id`` the node gets one built from the step's name. Give an ``id`` to a node
+    that another node reads by name."""
 
     model_config = ConfigDict(extra="forbid")
     id: str = ""
 
 
 class AddedCall(WorkflowCallNode):
-    """Without an ``id`` the node gets one built from the function's name."""
+    """Without an ``id`` the node gets one built from the function's name. Give an ``id`` to a
+    node that another node reads by name."""
 
     model_config = ConfigDict(extra="forbid")
     id: str = ""
 
 
 class AddedCondition(_Entry):
-    """Without an ``id`` the node, and each node in it, gets one built from its name."""
+    """Without an ``id`` the node, and each node in it, gets one built from its name. Give an
+    ``id`` to a node that another node reads by name."""
 
     kind: Literal["condition"]
     id: str = ""
@@ -75,7 +78,7 @@ class AddedCondition(_Entry):
 
 
 class AddedLoopUntil(_Entry):
-    """``body`` holds one ``finished_when`` node among its steps."""
+    """``body`` holds one ``finished_when`` node among its steps, by the end of the edit."""
 
     kind: Literal["loop_until"]
     id: str = ""
@@ -152,7 +155,9 @@ ClearEntry = ClearField | ClearKeyword | ClearArgument
 
 class AddNodeEntry(_Entry):
     """Puts ``node`` at ``position``, the end of the workflow unless given. A finished-when
-    test needs a position in the body of a loop until."""
+    test needs a position in the body of a loop until. Give an ``id`` to any node that another
+    node reads by name, because a built id can differ from the name you expect. To replace a
+    test, remove the old one first."""
 
     op: Literal["add_node"]
     node: AddedNode
@@ -212,13 +217,16 @@ class RemoveTestEntry(_Entry):
 
 
 _TEST_OPERATIONS = ("update_node", "move_node", "remove_node")
+_OPERATIONS = ("add_node", *_TEST_OPERATIONS, "duplicate_node")
 
 
 def _find_operation_tag(entry: object) -> str | None:
     """One ``op`` takes a node by ``id`` or a finished-when test by ``test``."""
     held = dict(entry) if isinstance(entry, Mapping | _Entry) else {}
     op = held.get("op")
-    return f"{op}:test" if "test" in held and op in _TEST_OPERATIONS else op
+    if op not in _OPERATIONS:
+        return None
+    return f"{op}:test" if "test" in held and op in _TEST_OPERATIONS else cast(str, op)
 
 
 OperationEntry = Annotated[
@@ -230,5 +238,12 @@ OperationEntry = Annotated[
     | Annotated[UpdateTestEntry, Tag("update_node:test")]
     | Annotated[MoveTestEntry, Tag("move_node:test")]
     | Annotated[RemoveTestEntry, Tag("remove_node:test")],
-    Discriminator(_find_operation_tag),
+    Discriminator(
+        _find_operation_tag,
+        custom_error_type="unknown_operation",
+        custom_error_message=(
+            "'op' is one of 'add_node', 'update_node', 'move_node', 'duplicate_node' and "
+            "'remove_node'"
+        ),
+    ),
 ]
