@@ -2204,3 +2204,28 @@ def test_an_if_at_the_top_of_a_function_hands_on_the_parameter_that_one_branch_t
 
     # Assert
     assert _read_rewired(answer) == {"raise-oil": (_build_read("pick"), {"$param": "net"})}
+
+
+def test_a_call_does_not_keep_an_input_that_it_took_unasked_once_the_parameter_moves_on(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_top_ups())
+    extra = {"name": "extra", "type": "Network"}
+    take = _update_function(parameters=[extra, _NET, _COST])
+    keep = {
+        "op": "add_node",
+        "node": _build_cost_node("wind"),
+        "position": {"before": "first"},
+        "readers": "keep",
+    }
+    give_back = _update_function(parameters=[_NET, extra, _COST])
+
+    # Act
+    refused = _edit(call_tool, stored, take, keep, give_back)
+
+    # Assert
+    assert _read_refusal(refused).startswith(
+        "the node 'first' would read 'load' as its argument 'extra' where it read nothing, and "
+        "no operation names it"
+    )
