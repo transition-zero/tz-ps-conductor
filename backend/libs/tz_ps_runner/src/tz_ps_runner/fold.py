@@ -49,6 +49,7 @@ def build_run_result(
     return RunResult(
         framework_name=network.framework_name,
         timesteps=network.timesteps,
+        dimensions=network.dimensions,
         attributes=tuple(
             RunAttribute(name=name, value=number)
             for name, value in network.metadata.items()

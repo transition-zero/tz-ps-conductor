@@ -38,6 +38,7 @@ from tz_ps_models import (
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
     InvalidDerivedValuesError,
+    InvalidDimensionsError,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
@@ -45,7 +46,9 @@ from tz_ps_models import (
     MethodNotApplicableError,
     UnknownAttributeError,
     UnknownComponentTypeError,
+    UnknownDimensionError,
     UnknownFrameworkError,
+    UnknownLabelError,
     UnknownMethodError,
     ValueCountError,
     ValueShapeError,
@@ -103,10 +106,12 @@ from tz_ps_conductor.errors import (
     ExportFinishedError,
     ExportNotSucceededError,
     InvalidFormulaError,
+    InvalidLabelRemovalError,
     InvalidValueQueryError,
     LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    TooManyLabelsError,
     TooManyViewsError,
     ViewAlreadyExistsError,
     ViewNotFoundError,
@@ -412,6 +417,25 @@ def _build_snapshot_weighting_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_dimension_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=problem.location, message=problem.message)
+        for problem in cast(InvalidDimensionsError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
+REMOVED_LABELS_LOCATION = "body.removed_labels"
+
+
+def _build_label_removal_problems(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(location=REMOVED_LABELS_LOCATION, message=problem.message)
+        for problem in cast(InvalidLabelRemovalError, exc).problems
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_refused_solve_params_detail(exc: Exception) -> str:
     count = len(cast(InvalidSolveParamsError, exc).failures)
     return f"the solve params hold {count} problem{'' if count == 1 else 's'}"
@@ -661,6 +685,8 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
     UnknownAttributeError: Problem(422, "unknown-attribute", "Unknown attribute"),
     LabelRequiredError: Problem(422, "label-required", "Label required"),
+    UnknownDimensionError: Problem(422, "unknown-dimension", "Unknown dimension"),
+    UnknownLabelError: Problem(422, "unknown-label", "Unknown label"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
@@ -709,6 +735,24 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "invalid-snapshot-weightings",
         "Invalid snapshot weightings",
         members=_build_snapshot_weighting_problems,
+    ),
+    InvalidDimensionsError: Problem(
+        422,
+        "invalid-dimensions",
+        "Invalid dimensions",
+        members=_build_dimension_problems,
+    ),
+    TooManyLabelsError: Problem(
+        422,
+        "too-many-labels",
+        "Too many labels",
+        members=_build_dimension_problems,
+    ),
+    InvalidLabelRemovalError: Problem(
+        422,
+        "invalid-label-removal",
+        "Invalid label removal",
+        members=_build_label_removal_problems,
     ),
     InvalidSolveParamsError: Problem(
         422,

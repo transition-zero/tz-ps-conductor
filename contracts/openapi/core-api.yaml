@@ -181,6 +181,20 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    RequiredNetworkIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The network's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version_id` report it. It is required: a write
+        made from an older version would replace the weights and names another
+        person saved since, with no message, and a label it sends under a key that
+        person has since given to a label of their own would take that label's
+        members. A write that omits it answers 428, and one that names a version that is no
+        longer current answers 412. A weak tag, a list of tags, `*` and a tag starting
+        with `@` are refused with 422.
     ViewId:
       name: view
       in: path
@@ -288,6 +302,26 @@ components:
       description: >-
         The ETag a previous response carried. While it is still current the
         answer is 304 with no body. Compared weakly, so a `W/` form matches.
+    Coordinate:
+      name: coordinate
+      in: query
+      required: false
+      schema:
+        type: array
+        items: {type: string, pattern: '^[^=]+=.+$'}
+      style: form
+      explode: true
+      description: >-
+        One label of a dimension the network holds, as `{dimension}={key}`. It may be
+        repeated, once for each dimension. The read then
+        answers, under each attribute's own name, the value the attribute takes at that
+        label: the member where the component holds one, else the attribute's own value.
+        A member of a named dimension is not answered under its own name. Without it, the
+        read answers what is stored under each name. A dimension the network does not hold
+        is refused with 422 `unknown-dimension`, and a key its dimension does not hold
+        with 422 `unknown-label`. A value that is not `dimension=key`, and a dimension
+        named twice, are refused with 422 `validation-failed`. The `ETag` of a read
+        digests it, so two reads that differ only in it never share one.
     RunId:
       name: id
       in: path
@@ -518,6 +552,55 @@ components:
             How many components the network holds of each type, keyed by the
             type's url token. A type it holds none of is absent, as is one the
             framework does not declare. Read at the version this body reports.
+        dimensions:
+          type: array
+          items: {$ref: '#/components/schemas/NetworkDimension'}
+          description: >-
+            The dimensions the network holds beside time, such as its stochastic
+            scenarios, each with its labels. Left out when the network holds none.
+            Read at the version this body reports, like `metadata`, since a change
+            to them saves a new version.
+
+    NetworkDimension:
+      type: object
+      required: [name, labels, data]
+      description: |
+        One dimension of a network: its labels, and the numbers held for them. An
+        attribute of a component holds a plain value, and a member for each label
+        whose value differs, named `attribute[dimension=key]`, such as
+        `marginal_cost[scenario=high]`.
+      properties:
+        name:
+          type: string
+          description: >-
+            The framework's own word for the dimension, such as `scenario` for
+            stochastic scenarios.
+        labels:
+          type: array
+          items: {$ref: '#/components/schemas/DimensionLabel'}
+          description: The labels, in the order the network holds them.
+        data:
+          type: object
+          description: >-
+            The numbers held for the labels, by name, with one value for each label
+            in the order of `labels`. Stochastic scenarios hold `weight`, the
+            probability of each.
+          additionalProperties:
+            type: array
+            items: {type: number}
+
+    DimensionLabel:
+      type: object
+      required: [key, name]
+      properties:
+        key:
+          type: string
+          description: >-
+            What names the label in a member's name and in a request. It never
+            changes, so a rename of the label changes no stored value.
+        name:
+          type: string
+          description: The label's display name, which a client may show a user.
 
     Constraint:
       type: object
@@ -880,6 +963,29 @@ components:
             or on port 8081 when `mcp.own_port` is true, as in the Docker image.
             When it does not, `is_available` is false and `reason` is
             `configured`.
+        network_dimensions:
+          $ref: '#/components/schemas/NetworkDimensionsCapability'
+          description: >-
+            Whether a network on this server can hold dimensions, such as
+            stochastic scenarios, and how many labels one dimension takes. It is
+            not required, so a client reads a body without it as a server that
+            holds no dimensions.
+
+    NetworkDimensionsCapability:
+      description: >-
+        A capability that also says how many labels one dimension takes.
+      allOf:
+        - $ref: '#/components/schemas/Capability'
+        - type: object
+          required: [max_labels]
+          properties:
+            max_labels:
+              type: integer
+              minimum: 1
+              description: >-
+                The most labels one dimension can hold in a write that changes
+                the dimensions. A write of more is refused with
+                `/problems/too-many-labels`. It is `storage.max_dimension_labels`.
 
     McpServerCapability:
       description: >-
@@ -2320,6 +2426,15 @@ components:
           description: >-
             The version to read, so the file holds what a page showing that version
             shows, whatever was saved since.
+        coordinates:
+          type: object
+          additionalProperties: {type: string, minLength: 1}
+          propertyNames: {minLength: 1}
+          description: >-
+            The key of one label for each dimension named, by the dimension's name.
+            The file then holds the series the attribute takes at those labels: the
+            member where a component holds one, else the attribute's own series. Left
+            out, the file holds what is stored under the attribute's name.
     SeriesAggregate:
       type: string
       enum: [mean, min, max]
@@ -2368,6 +2483,16 @@ components:
           type: integer
           minimum: 0
           description: How many components the type holds, before `offset` and `limit`.
+        members:
+          type: object
+          description: >-
+            Present only when the read is sent a `coordinate`. Each column that answers
+            a member for a component of the page, with the names of those components in
+            the order of `name`. Every other entry of a column is the attribute's own
+            value.
+          additionalProperties:
+            type: array
+            items: {type: string}
     ComponentColumns:
       type: object
       required: [version_id, types, limit, offset]
@@ -2653,6 +2778,134 @@ components:
             The saved version's title. A blank title, or one with a line break, is
             rejected with 422, since a version keeps only its title's first line.
             Left out, the title is `replace derived values`.
+
+    NetworkDimensions:
+      type: object
+      additionalProperties: false
+      required: [dimensions]
+      properties:
+        dimensions:
+          type: array
+          items: {$ref: '#/components/schemas/NetworkDimensionWrite'}
+          description: |
+            The network's new dimensions, replacing every one it holds. Empty
+            removes them all, and each label the network holds must then be named
+            in `removed_labels`.
+        removed_labels:
+          type: object
+          description: |
+            The key of each label the write removes, by the name of its dimension,
+            as `{"scenario": ["high"]}`. A label the network holds and
+            `dimensions` leaves out must be named here, or the write is refused,
+            so a client that read an older version cannot remove a label it never
+            saw. A member of a removed label is removed in the same version. A key
+            that the network does not hold and `dimensions` does not send is
+            ignored, so a repeat of a removal that landed changes nothing. A key
+            that `dimensions` also sends is refused, whether the network holds it
+            or not.
+          additionalProperties:
+            type: array
+            items: {type: string}
+        title:
+          type: string
+          minLength: 1
+          pattern: '^[^\r\n]*$'
+          description: >-
+            The saved version's title. A blank title, or one with a line break, is
+            rejected with 422, since a version keeps only its title's first line.
+            Left out, the title is `replace dimensions`.
+
+    NetworkDimensionWrite:
+      type: object
+      additionalProperties: false
+      required: [name, labels]
+      properties:
+        name:
+          type: string
+          description: >-
+            The dimension, by the framework's own word for it, such as `scenario`
+            for stochastic scenarios.
+        labels:
+          type: array
+          items: {$ref: '#/components/schemas/DimensionLabelWrite'}
+          description: The labels, kept in the order given.
+        data:
+          type: object
+          description: |
+            The numbers held for the labels, by name, with one value for each label
+            in the order of `labels`. Stochastic scenarios need `weight`, the
+            probability of each: 0 or more, and summing to 1.
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/ExtendedFloat'}
+
+    DimensionLabelWrite:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        key:
+          type: string
+          description: |
+            The key of a label the network holds, as a read reports it, which keeps
+            that label and every member of it. Left out, the label is new, and the
+            server makes its key from `name`: lower case, with each run of other
+            characters than `a-z`, `0-9`, `-` and `_` replaced by `-`, at most 40
+            characters, and a number added where the dimension already holds the
+            key. A key the network does not hold names a new label with that key,
+            which must be 1 to 40 of `a-z`, `0-9`, `-` and `_`.
+        name:
+          type: string
+          description: >-
+            The label's display name. Two labels of one dimension cannot share
+            one.
+
+    DimensionsCheck:
+      type: object
+      required: [version_id, problems, removed_labels]
+      properties:
+        version_id:
+          type: string
+          description: >-
+            The version the check read, which a `PUT …/dimensions` of the same
+            body names in `If-Match`.
+        problems:
+          type: array
+          items: {$ref: '#/components/schemas/DimensionProblem'}
+          description: >-
+            What a `PUT …/dimensions` of the same body would refuse. Empty when
+            it would refuse nothing about the dimensions.
+        removed_labels:
+          type: array
+          items: {$ref: '#/components/schemas/RemovedLabel'}
+          description: >-
+            Each label of `removed_labels` that the network holds, in the order
+            the network holds them.
+
+    DimensionProblem:
+      type: object
+      required: [location, message]
+      properties:
+        location:
+          type: string
+          description: >-
+            Where the problem is, as the `errors` of the write's refusal locate
+            it: a path from the dimension's name, such as `scenario.data.weight`
+            or `scenario.labels[1].key`, or `body.removed_labels`.
+        message: {type: string}
+
+    RemovedLabel:
+      type: object
+      required: [dimension, key, member_count]
+      properties:
+        dimension: {type: string}
+        key: {type: string}
+        member_count:
+          type: integer
+          minimum: 0
+          description: >-
+            How many members the removal removes with the label: one for each
+            attribute of each component that holds a value for it.
 
     ComponentDraft:
       type: object
@@ -2996,6 +3249,15 @@ components:
         outputs:
           $ref: '#/components/schemas/ComponentOutputs'
           description: Present only when the read is sent `outputs=true`.
+        members:
+          type: object
+          description: >-
+            Present only when the read is sent a `coordinate`. Each attribute that an
+            item answers from a member, with the names of those components in the
+            order of `items`. Every other value of an item is the attribute's own.
+          additionalProperties:
+            type: array
+            items: {type: string}
 
     ComponentOutputs:
       type: object
@@ -6866,6 +7128,151 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/dimensions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    put:
+      tags: [networks]
+      operationId: write_network_dimensions
+      summary: Replace a network's dimensions.
+      description: |
+        Saves a new version holding the dimensions sent, in place of every one the
+        network held. This is how a client declares stochastic scenarios, changes
+        their weights or names, and adds or removes one. Its results are dropped and
+        the network reports `not_run`, as for any other edit. The dimensions the
+        network already holds write nothing, and the body reports the current
+        version, whatever `If-Match` says.
+
+        A label keeps its `key` for as long as the network holds it. A label sent
+        with no key is new, and the server makes its key. A label the network holds
+        and the body leaves out must be named in `removed_labels`, and each member
+        of it is removed in the same version. `POST …/dimensions:check` reports the
+        problems and the count of members first.
+      parameters:
+        - $ref: '#/components/parameters/RequiredNetworkIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDimensions'}
+      responses:
+        '200':
+          description: The version holding the dimensions.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/NetworkVersion'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The network is no longer at the version the `If-Match` names
+            (`/problems/precondition-failed`), or another request changed it while
+            this one was being written. A write with a stale `If-Match` that would
+            also be refused answers this, so the client reads the network again
+            first. The dimensions the network already holds are not refused, even with a
+            stale `If-Match`: they answer `200` with the current version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The dimensions cannot be used (`/problems/invalid-dimensions`): `errors`
+            holds one entry per problem, located by a path from the dimension's
+            name. A dimension the network's framework does not declare is located at
+            the name, as `scenario`; a key that breaks the key rule or repeats, as
+            `scenario.labels[1].key`; a display name that repeats, as
+            `scenario.labels[1].name`; weights that are missing, of another count
+            than the labels, or that do not sum to 1, as `scenario.data.weight`; and
+            a weight that is negative or not finite, as `scenario.data.weight[1]`.
+            Or a dimension holds more labels than the server takes
+            (`/problems/too-many-labels`), located as `scenario.labels`; the
+            `network_dimensions` capability reports the limit. Or the body leaves
+            out a label the network holds without naming it in `removed_labels`, or
+            names one there that it also sends (`/problems/invalid-label-removal`),
+            located at `body.removed_labels`. Or the network the write would save
+            is one no save takes, because the whole network is checked: a value its
+            framework refuses (`/problems/invalid-network-values`), snapshot
+            weightings it cannot hold (`/problems/invalid-snapshot-weightings`),
+            constraints (`/problems/invalid-constraints`,
+            `/problems/constraints-not-supported`) or derived values
+            (`/problems/invalid-derived-values`).
+            Or a validation error (`validation-failed`): the body names no
+            dimensions, or names another field, a value is not a number, or the
+            `If-Match` is not one strong entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/dimensions:check:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [networks]
+      operationId: check_network_dimensions
+      summary: Check new dimensions against a network, writing nothing.
+      description: |
+        Checks the body of a `PUT …/dimensions` against the network's current
+        version, and answers what that write would refuse about the dimensions, and
+        how many members it would remove with each removed label. Nothing is
+        written. The check reads no other value of the network, so the write can
+        still be refused for a value its framework refuses. For a dimension the body
+        grows past the label limit, it reports the limit and the removals alone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/NetworkDimensions'}
+      responses:
+        '200':
+          description: The problems, and the members each removal would remove.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DimensionsCheck'}
+        '404':
+          description: Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            A validation error (`validation-failed`): the body names no dimensions,
+            or names another field, or a value is not a number.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot read its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/derived-values:check:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -7509,6 +7916,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -7554,6 +7962,13 @@ paths:
             A `type` names no component type the framework declares
             (`unknown-component-type`), or `offset` or `limit` is out of range
             (`validation-failed`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7724,6 +8139,7 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -7768,6 +8184,13 @@ paths:
           description: |
             A `type` names no component type the framework declares
             (`unknown-component-type`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7840,6 +8263,10 @@ paths:
             (`unknown-component-type`). Or a validation error (`validation-failed`):
             a field is missing, empty or of the wrong kind, or the body names another
             field.
+            A dimension of `coordinates` that the network does not hold answers
+            `unknown-dimension`, and a key its dimension does not hold answers
+            `unknown-label`. An `attribute` that names a label of a dimension that
+            `coordinates` names too answers `validation-failed`: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7898,6 +8325,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -7943,6 +8371,13 @@ paths:
         '422':
           description: |
             `offset` or `limit` is out of range (`validation-failed`).
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8606,6 +9041,7 @@ paths:
             `outputs` then holds the constants, the curves and each series of one value as
             a constant, and the rest of the body is as it is whole. The output series are
             read from `GET …/results/series`, and counted by `GET …/results/series:index`.
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The version's results.
@@ -8624,6 +9060,18 @@ paths:
             changed since it, as a slice changes it, or once a restore lies between it
             and the current version, so a sliced or restored network answers this
             until it is solved again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, the results are held once for each
+            label, so a read that leaves out a `coordinate` for a dimension answers
+            `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8864,6 +9312,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -8917,8 +9366,18 @@ paths:
             (`unknown-component-type`), or `offset` or `limit` is out of range
             (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `{attribute}[{dimension}={key}]`.
+            So does a read that names no `attribute` and leaves out a dimension the
+            network holds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8985,6 +9444,7 @@ paths:
           style: form
           explode: true
           description: Keep the series of the components with these names.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9037,8 +9497,18 @@ paths:
             A `type` names no component type the framework declares
             (`unknown-component-type`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `{attribute}[{dimension}={key}]`.
+            So does a read that names no `attribute` and leaves out a dimension the
+            network holds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9107,8 +9577,13 @@ paths:
             a field is missing, empty or of the wrong kind, or the body names another
             field.
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: name each dimension in `coordinates`,
+            or name the member in full, as
             `{attribute}[{dimension}={key}]`.
+            A dimension of `coordinates` that the network does not hold answers
+            `unknown-dimension`, and a key its dimension does not hold answers
+            `unknown-label`. An `attribute` that names a label of a dimension that
+            `coordinates` names too answers `validation-failed`: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9169,6 +9644,7 @@ paths:
           description: >-
             The most timesteps to read. Left out, the window runs to the last one.
             Below one is a 422.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9222,8 +9698,16 @@ paths:
           description: |
             `offset` or `limit` is out of range (`validation-failed`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `{attribute}[{dimension}={key}]`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9347,6 +9831,7 @@ paths:
           required: false
           schema: {type: integer, minimum: 0, default: 0}
           description: Skip this many components of each type before the page.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9383,8 +9868,16 @@ paths:
             names nothing its type has (`unknown-attribute`); or the network's framework is
             not registered in this deployment (`unknown-framework`).
             On a network that holds a dimension, a result named by its plain name with
-            no label answers `label-required`: name the member in full, as
+            no label answers `label-required`: send a `coordinate` for each dimension,
+            or name the member in full, as
             `{attribute}[{dimension}={key}]`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
+            So does an `attribute` that names a label of a dimension a `coordinate`
+            names too, as `{attribute}[{dimension}={key}]` with a `coordinate` for that
+            dimension: name the label once.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9435,6 +9928,7 @@ paths:
           description: >-
             Answer `outputs` beside the items. Without it `outputs` is left out
             of the body, and the ETag differs from the one this answers.
+        - $ref: '#/components/parameters/Coordinate'
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
@@ -9464,6 +9958,10 @@ paths:
           description: |
             The network's framework is not registered in this deployment, or a
             paging query is outside its bounds.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10442,6 +10940,8 @@ paths:
       tags: [runs]
       operationId: get_run_results
       summary: Get a completed run's objective and output series.
+      parameters:
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The results.
@@ -10467,6 +10967,18 @@ paths:
             either. It writes its result to a handover, not to a network version, so
             no result is stored for this route to read, in any state of the run
             (`/problems/result-not-stored`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, the results are held once for each
+            label, so a read that leaves out a `coordinate` for a dimension answers
+            `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

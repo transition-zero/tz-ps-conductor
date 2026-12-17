@@ -29,7 +29,7 @@ from fastapi import Body as RequestBody
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
-from pydantic import AfterValidator, ValidationError
+from pydantic import AfterValidator, Field, ValidationError
 from starlette.background import BackgroundTask
 from starlette.convertors import PathConvertor, register_url_convertor
 from starlette.datastructures import Headers
@@ -115,6 +115,8 @@ from tz_ps_models import (
     build_run_facts,
     validate_storable_text,
 )
+from tz_ps_models.attribute_names import find_member_name
+from tz_ps_models.effective_values import validate_coordinates
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
@@ -192,6 +194,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_capabilities,
     build_network_exports,
+    get_dimension_limits,
     get_export_executor,
     get_measures_retry_token,
     get_object_store,
@@ -202,12 +205,20 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
     read_takeover_seconds,
 )
+from tz_ps_conductor.dimension_edits import DimensionEdit, DimensionsEdit, LabelEdit
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
     MalformedSeriesChangeError,
     NetworkNotSolvedError,
 )
 from tz_ps_conductor.expression_checks import validate_constraints
+from tz_ps_conductor.label_reads import (
+    build_bodies_at_labels,
+    build_result_at_labels,
+    validate_result_labels,
+    validate_series_read_labels,
+)
 from tz_ps_conductor.measures_backfill import read_measure_status
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.parsed_networks import ParsedNetworks
@@ -253,6 +264,7 @@ from tz_ps_http.errors import (
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
     PreconditionFailedError,
+    PreconditionRequiredError,
     UnconvertibleGraphError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
@@ -279,6 +291,7 @@ from tz_ps_http.multipart import (
     open_file_part,
     open_leading_and_streamed_parts,
 )
+from tz_ps_http.problems import REMOVED_LABELS_LOCATION
 from tz_ps_http.results import (
     build_component_outputs,
     build_constraint_results,
@@ -372,9 +385,10 @@ def build_projects_dependency(
     parsed_networks: Annotated[ParsedNetworks, Depends(get_parsed_networks)],
     planned_reads: Annotated[PlannedReads[PlannedRead], Depends(get_planned_reads)],
     read_limits: Annotated[ReadLimits, Depends(get_read_limits)],
+    dimension_limits: Annotated[DimensionLimits, Depends(get_dimension_limits)],
 ) -> ProjectFactory:
     return Project.build_factory(
-        warehouse, staging_space, parsed_networks, planned_reads, read_limits
+        warehouse, staging_space, parsed_networks, planned_reads, read_limits, dimension_limits
     )
 
 
@@ -432,6 +446,63 @@ def parse_revision_if_match(if_match: IfMatch = None) -> str | None:
 
 
 RevisionIfMatch = Annotated[str | None, Depends(parse_revision_if_match)]
+
+# A dimension's name holds no `=`, so the first one ends it and a key may hold more.
+COORDINATE_PATTERN = r"^[^=]+=.+$"
+
+
+def parse_coordinate_query(
+    coordinate: Annotated[
+        list[Annotated[str, Field(pattern=COORDINATE_PATTERN)]] | None, Query()
+    ] = None,
+) -> dict[str, str]:
+    """The key each ``dimension=key`` value names, by its dimension."""
+    coordinates: dict[str, str] = {}
+    for index, value in enumerate(coordinate or ()):
+        dimension, _, key = value.partition("=")
+        if dimension in coordinates:
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("query", "coordinate", index),
+                        "msg": f"Value error, the dimension {dimension!r} is named twice",
+                        "input": value,
+                    }
+                ]
+            )
+        coordinates[dimension] = key
+    return coordinates
+
+
+CoordinateQuery = Annotated[dict[str, str], Depends(parse_coordinate_query)]
+
+
+def _validate_one_label_for_each_dimension(
+    attributes: Iterable[str], coordinates: Mapping[str, str], location: tuple[str, ...]
+) -> None:
+    """Refuses an attribute that names a label of a dimension ``coordinates`` names too:
+    the read would otherwise look for a member of that member and answer nothing."""
+    for attribute in attributes:
+        member = find_member_name(attribute)
+        named = [] if member is None else [name for name, _ in member.coordinates]
+        twice = next((name for name in named if name in coordinates), None)
+        if twice is not None:
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "value_error",
+                        "loc": location,
+                        "msg": (
+                            f"Value error, {attribute!r} names a label of the dimension "
+                            f"{twice!r}, which a coordinate names too"
+                        ),
+                        "input": attribute,
+                    }
+                ]
+            )
+
+
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -943,6 +1014,100 @@ def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, li
         weighting: [normalise_metadata_value(value) for value in values]
         for weighting, values in sent.items()
     }
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/dimensions",
+    operation_id="write_network_dimensions",
+    response_model=schemas.NetworkVersion,
+    responses=schemas.build_problem_responses(404, 412, 422, 428, 500, 503),
+    tags=["networks"],
+    description=(
+        "Replace the network's dimensions, such as its stochastic scenarios, with those "
+        "sent, saving a new version. The results of the previous version are dropped, as "
+        "they are for any other edit. A label sent with no key is new, and takes a key "
+        "made from its name. A label the network holds and the body leaves out must be "
+        "named in `removed_labels`, and its members are removed in the same version. The "
+        "dimensions it already holds write nothing. `If-Match` is required."
+    ),
+)
+def write_network_dimensions(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDimensions,
+    request: Request,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> schemas.NetworkVersion:
+    if if_match is None:
+        raise PreconditionRequiredError(f"the dimensions of the network {name!r}", "the network")
+    with _validate_if_match(if_match):
+        info = projects.get(project).update_dimensions_from_edit(
+            name,
+            _build_dimensions_edit(body),
+            title=body.title or "replace dimensions",
+            description=build_request_note(request),
+            expected_version_id=if_match,
+        )
+    _set_etag(response, info.version_id)
+    return _build_version_resource(info)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/dimensions:check",
+    operation_id="check_network_dimensions",
+    response_model=schemas.DimensionsCheck,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["networks"],
+    description=(
+        "Check the body of a `PUT …/dimensions` against the network's current version, "
+        "and write nothing. Answers what that write would refuse about the dimensions, "
+        "and how many members it would remove with each removed label."
+    ),
+)
+def check_network_dimensions(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.NetworkDimensions,
+    projects: ProjectsDep,
+) -> schemas.DimensionsCheck:
+    check = projects.get(project).build_dimensions_check(name, _build_dimensions_edit(body))
+    return schemas.DimensionsCheck(
+        version_id=check.version_id,
+        problems=[
+            *(
+                schemas.DimensionProblem(location=REMOVED_LABELS_LOCATION, message=problem.message)
+                for problem in check.removal_problems
+            ),
+            *(
+                schemas.DimensionProblem(location=problem.location, message=problem.message)
+                for problem in check.problems
+            ),
+        ],
+        removed_labels=[
+            schemas.RemovedLabel(
+                dimension=removed.dimension, key=removed.key, member_count=removed.member_count
+            )
+            for removed in check.removed_labels
+        ],
+    )
+
+
+def _build_dimensions_edit(body: schemas.NetworkDimensions) -> DimensionsEdit:
+    return DimensionsEdit(
+        dimensions=tuple(
+            DimensionEdit(
+                name=sent.name,
+                labels=tuple(LabelEdit(name=label.name, key=label.key) for label in sent.labels),
+                data=_build_weighting_values(sent.data),
+            )
+            for sent in body.dimensions
+        ),
+        removed_labels=frozenset(
+            (dimension, key) for dimension, keys in body.removed_labels.items() for key in keys
+        ),
+    )
 
 
 @router.put(
@@ -1482,6 +1647,7 @@ def get_network_series(
     name: NetworkNameSegment,
     request: Request,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
@@ -1491,9 +1657,10 @@ def get_network_series(
     if_none_match: IfNoneMatch = None,
 ) -> Response:
     """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
+    _validate_one_label_for_each_dimension(attribute or (), coordinate, ("query", "attribute"))
     holder = projects.get(project)
     wanted = _SeriesRequest.build(
-        _INPUT_SERIES, component_type, attribute, component, offset, limit
+        _INPUT_SERIES, component_type, attribute, component, offset, limit, coordinate
     )
     cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
@@ -1513,6 +1680,7 @@ def get_network_series(
         offset=offset,
         limit=limit,
         staging_id=get_correlation_id(request),
+        coordinates=coordinate,
     )
     return _build_series_json_response(
         read,
@@ -1561,6 +1729,7 @@ class _SeriesRequest(NamedTuple):
     component_names: tuple[str, ...] = ()
     offset: int = 0
     limit: int | None = None
+    coordinates: tuple[tuple[str, str], ...] = ()
 
     @classmethod
     def build(
@@ -1571,6 +1740,7 @@ class _SeriesRequest(NamedTuple):
         component_names: Sequence[str] | None = None,
         offset: int = 0,
         limit: int | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> _SeriesRequest:
         return cls(
             kind,
@@ -1579,7 +1749,12 @@ class _SeriesRequest(NamedTuple):
             tuple(component_names or ()),
             offset,
             limit,
+            tuple(sorted((coordinates or {}).items())),
         )
+
+    @property
+    def are_outputs(self) -> bool:
+        return self.kind.startswith(_OUTPUT_SERIES)
 
     @property
     def digest_parts(self) -> list[str]:
@@ -1590,6 +1765,7 @@ class _SeriesRequest(NamedTuple):
             *_build_digest_parts(self.url_tokens),
             *_build_digest_parts(self.attributes),
             *_build_digest_parts(self.component_names),
+            *_build_coordinate_parts(dict(self.coordinates)),
         ]
 
 
@@ -1603,10 +1779,16 @@ def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
 
 
 def _build_item_request(
-    kind: str, item: SeriesItem, offset: int, limit: int | None
+    kind: str, item: SeriesItem, offset: int, limit: int | None, coordinates: Mapping[str, str]
 ) -> _SeriesRequest:
     return _SeriesRequest.build(
-        kind, [item.url_token], [item.attribute], [item.component_name], offset, limit
+        kind,
+        [item.url_token],
+        [item.attribute],
+        [item.component_name],
+        offset,
+        limit,
+        coordinates,
     )
 
 
@@ -1621,14 +1803,41 @@ def _find_unchanged_series_response(
 
     A ``*`` runs the read rather than answering here, because the checks that refuse an
     unsolved version and a series the version does not hold run inside it. The read that
-    holds a representation answers 304 where it builds its body.
+    holds a representation answers 304 where it builds its body. A read of the outputs of
+    a version that holds no result runs too, so it says that before anything else.
+
+    Raises what ``validate_series_read_labels`` raises, before a 304, so a read the labels
+    refuse is never answered as unchanged.
     """
     if if_none_match is None or _is_any_tag_offered(if_none_match):
         return None
-    etag = _build_series_etag(read_record(), wanted)
+    record = read_record()
+    if wanted.are_outputs and record.version.status is not NetworkStatus.SUCCEEDED:
+        return None
+    etag = _build_series_etag(record, wanted)
     if not _is_unchanged(etag, if_none_match):
         return None
+    validate_series_read_labels(
+        record,
+        wanted.url_tokens,
+        wanted.attributes,
+        dict(wanted.coordinates),
+        are_outputs=wanted.are_outputs,
+    )
     return _build_not_modified(etag, cache_control)
+
+
+def _read_record_of_every_result(
+    holder: Project, name: str, version: VersionId | None, coordinates: Mapping[str, str]
+) -> NetworkRecord:
+    """The record of the version a read of every output series answers, read before the
+    series so that a read the labels refuse stages none of them. Raises what
+    ``validate_result_labels`` raises. A version that holds no result is not checked: the
+    read says that it is not solved."""
+    record = holder.get_network_record(name, version_id=version)
+    if record.version.status is NetworkStatus.SUCCEEDED:
+        validate_result_labels(coordinates, record.dimensions)
+    return record
 
 
 def _build_series_json_response(
@@ -1678,14 +1887,18 @@ def get_network_series_index(
     name: NetworkNameSegment,
     response: Response,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.NetworkSeriesIndex | Response:
+    _validate_one_label_for_each_dimension(attribute or (), coordinate, ("query", "attribute"))
     holder = projects.get(project)
-    wanted = _SeriesRequest.build(_INPUT_SERIES_INDEX, component_type, attribute, component)
+    wanted = _SeriesRequest.build(
+        _INPUT_SERIES_INDEX, component_type, attribute, component, coordinates=coordinate
+    )
     cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version),
@@ -1701,6 +1914,7 @@ def get_network_series_index(
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
+        coordinates=coordinate,
     )
     return _build_series_index_resource(
         index,
@@ -1759,6 +1973,9 @@ def get_network_series_csv(
     projects: ProjectsDep,
 ) -> StreamingResponse:
     """Streamed: DuckDB writes the values as text, a block of rows at a time."""
+    _validate_one_label_for_each_dimension(
+        [body.attribute], body.coordinates, ("body", "attribute")
+    )
     written = projects.get(project).read_series_csv(
         name,
         url_token=body.type,
@@ -1766,6 +1983,7 @@ def get_network_series_csv(
         component_names=body.components,
         version_id=VersionId(body.version),
         staging_id=get_correlation_id(request),
+        coordinates=body.coordinates,
     )
     return _build_series_csv_response(written, body)
 
@@ -1914,14 +2132,20 @@ def get_network_series_item(
     component_name: ComponentNameSegment,
     request: Request,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
     if_none_match: IfNoneMatch = None,
 ) -> Response:
+    _validate_one_label_for_each_dimension([attribute], coordinate, ("path", "attribute"))
     holder = projects.get(project)
     wanted = _build_item_request(
-        _INPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
+        _INPUT_SERIES_ITEM,
+        SeriesItem(component_type, attribute, component_name),
+        offset,
+        limit,
+        coordinate,
     )
     cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
@@ -1940,6 +2164,7 @@ def get_network_series_item(
             offset=offset,
             limit=limit,
             staging_id=get_correlation_id(request),
+            coordinates=coordinate,
         )
         return _build_series_json_response(
             read,
@@ -2400,6 +2625,10 @@ def _build_network_resource(record: NetworkRecord) -> schemas.Network:
         component_counts=_count_components_by_url_token(
             record.framework_name, record.component_counts
         ),
+        dimensions=[
+            schemas.NetworkDimension.model_validate(held, from_attributes=True)
+            for held in record.dimensions
+        ],
     )
 
 
@@ -3336,6 +3565,7 @@ def get_component_columns(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     response: Response,
     component_type: Annotated[list[str], Query(alias="type", min_length=1)],
     attribute: Annotated[list[str] | None, Query()] = None,
@@ -3346,6 +3576,11 @@ def get_component_columns(
     offset: PageOffset = 0,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.ComponentColumns | Response:
+    _validate_one_label_for_each_dimension(
+        [qualified.partition(".")[2] for qualified in attribute or ()],
+        coordinate,
+        ("query", "attribute"),
+    )
     holder = projects.get(project)
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
@@ -3354,6 +3589,7 @@ def get_component_columns(
         aggregates=tuple(dict.fromkeys(aggregate or [])),
         limit=limit,
         offset=offset,
+        coordinates=coordinate,
     )
     # Before the validator, so a conditional request cannot answer 304 for a selection
     # this read would refuse.
@@ -3425,6 +3661,15 @@ def _build_digest_parts(values: Sequence[str]) -> list[str]:
     return [str(len(values)), *(f"{len(value)}:{value}" for value in sorted(values))]
 
 
+def _build_coordinate_parts(coordinates: Mapping[str, str]) -> list[str]:
+    """Nothing for a read that names no label, so its tag is the one it carried before a
+    read could name one."""
+    if not coordinates:
+        return []
+    pairs = [f"{dimension}={key}" for dimension, key in coordinates.items()]
+    return ["coordinates", *_build_digest_parts(pairs)]
+
+
 def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRequest) -> str:
     """The body moves with the whole selection, and with the framework that spells each
     section and declares each attribute's type, so the validator digests both."""
@@ -3437,6 +3682,7 @@ def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRe
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
+    selection += _build_coordinate_parts(request.coordinates)
     return _build_etag(_hash_revisions([build_version_revision(record), revision, *selection]))
 
 
@@ -3461,6 +3707,7 @@ def list_components(
     name: NetworkNameSegment,
     component_type: ComponentTypeSegment,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     response: Response,
     version: VersionQuery = None,
     limit: ComponentPageLimit = None,
@@ -3475,31 +3722,49 @@ def list_components(
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
     selection = ComponentSelection(declared.name, name_prefix, limit, offset)
-    etag = _build_component_page_etag(record, outputs, selection)
+    # Before the validator, so a conditional request cannot answer 304 for a label this
+    # read would refuse.
+    validate_coordinates(coordinate, record.dimensions)
+    etag = _build_component_page_etag(record, outputs, selection, coordinate)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    page = holder.get_network_no_series(name, version_id=version, components=selection)
+    # The version whose labels were checked: with no version named, a write between the
+    # two reads would otherwise answer a later version, whose labels nothing checked.
+    page = holder.get_network_no_series(
+        name, version_id=record.version.version_id, components=selection
+    )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
+    bodies, members = list(page.bodies), None
+    if coordinate:
+        bodies, members = build_bodies_at_labels(page, declared, coordinate)
+    page_outputs = (
+        _build_page_outputs(holder, name, page, declared, coordinate) if outputs else None
+    )
     response.headers.update(
-        _build_validators(_build_component_page_etag(page.record, outputs, selection))
+        _build_validators(_build_component_page_etag(page.record, outputs, selection, coordinate))
     )
     return schemas.ComponentPage(
         version_id=version_id,
-        items=[_build_declared_body(body, declared) for body in page.bodies],
+        items=[_build_declared_body(body, declared) for body in bodies],
         total=page.component_total,
         limit=limit,
         offset=offset,
-        outputs=_build_page_outputs(holder, name, page, declared) if outputs else None,
+        outputs=page_outputs,
+        members=members,
     )
 
 
 def _build_component_page_etag(
-    record: NetworkRecord, outputs: bool, selection: ComponentSelection
+    record: NetworkRecord,
+    outputs: bool,
+    selection: ComponentSelection,
+    coordinates: Mapping[str, str],
 ) -> str:
     """The page moves with the component type it lists, with the name prefix that narrows
-    it, with the page's own bounds and with the framework, which declares the attributes
-    each component is answered under, so the tag digests each of them."""
+    it, with the page's own bounds, with the labels it is read at and with the framework,
+    which declares the attributes each component is answered under, so the tag digests
+    each of them."""
     marker = "outputs" if outputs else "no-outputs"
     revision = get_framework_or_fallback(record.framework_name).revision
     return _build_etag(
@@ -3512,13 +3777,18 @@ def _build_component_page_etag(
                 *_build_digest_parts([selection.name_prefix]),
                 str(selection.limit),
                 str(selection.offset),
+                *_build_coordinate_parts(coordinates),
             ]
         )
     )
 
 
 def _build_page_outputs(
-    holder: Project, name: str, page: NetworkNoSeries, declared: ComponentType
+    holder: Project,
+    name: str,
+    page: NetworkNoSeries,
+    declared: ComponentType,
+    coordinates: Mapping[str, str],
 ) -> schemas.ComponentOutputs:
     status = page.record.version.status
     names = [body["name"] for body in page.bodies]
@@ -3526,11 +3796,18 @@ def _build_page_outputs(
         return build_component_outputs(status, {}, {}, {})
     version_id = page.record.version.version_id
     token = declared.url_token
-    held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    index = holder.get_output_series_index(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
+    result = build_result_at_labels(
+        build_run_result(page.results_model), coordinates, page.record.dimensions
     )
-    single_values = holder.read_single_value_outputs(index).get(token, {})
+    held = build_outputs(result).get(token, {})
+    index = holder.get_output_series_index(
+        name,
+        version_id=version_id,
+        url_tokens=(token,),
+        component_names=names,
+        coordinates=coordinates,
+    )
+    single_values = holder.read_single_value_outputs(index, coordinates=coordinates).get(token, {})
     longer_lengths: dict[str, dict[str, int]] = {}
     for series in index.series:
         if series.length > 1:
@@ -3545,18 +3822,21 @@ def _build_page_outputs(
     "/projects/{project}/networks/{name}/results",
     operation_id="get_network_results",
     response_model=schemas.NetworkResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 422),
     tags=["networks"],
     description=(
         "What the solve that wrote this version produced. With `series=false` an output "
         "series of more than one value is left out and none is read: the outputs are the "
-        "constants, the curves and each series of one value as a constant."
+        "constants, the curves and each series of one value as a constant. A network that "
+        "holds a dimension holds its results once for each label, so the read names one "
+        "label of each dimension with `coordinate`."
     ),
 )
 def get_network_results(
     project: ProjectSegment,
     name: NetworkNameSegment,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     series: Annotated[bool, Query()] = True,
 ) -> schemas.NetworkResults:
@@ -3578,14 +3858,18 @@ def get_network_results(
         info, model = slim.record.version, slim.results_model
     if info.status is not NetworkStatus.SUCCEEDED:
         raise NetworkNotSolvedError(holder.name, name, info.status.value)
+    validate_result_labels(coordinate, model.dimensions)
     result = build_run_result(
         model,
         lambda query: holder.read_run_values(name, query, version_id=info.version_id),
     )
-    outputs = build_outputs(result)
+    outputs = build_outputs(build_result_at_labels(result, coordinate, model.dimensions))
     if not series:
-        index = holder.get_output_series_index(name, version_id=info.version_id)
-        for token, by_attribute in holder.read_single_value_outputs(index).items():
+        index = holder.get_output_series_index(
+            name, version_id=info.version_id, coordinates=coordinate
+        )
+        single_values = holder.read_single_value_outputs(index, coordinates=coordinate)
+        for token, by_attribute in single_values.items():
             for attribute, by_component in by_attribute.items():
                 outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
@@ -3620,6 +3904,7 @@ def get_network_output_series(
     name: NetworkNameSegment,
     request: Request,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
@@ -3628,28 +3913,32 @@ def get_network_output_series(
     limit: Annotated[int | None, Query(ge=1)] = None,
     if_none_match: IfNoneMatch = None,
 ) -> Response:
+    _validate_one_label_for_each_dimension(attribute or (), coordinate, ("query", "attribute"))
     holder = projects.get(project)
     wanted = _SeriesRequest.build(
-        _OUTPUT_SERIES, component_type, attribute, component, offset, limit
+        _OUTPUT_SERIES, component_type, attribute, component, offset, limit, coordinate
     )
     cache_control = _build_cache_control(holder, version)
-    unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version),
-        wanted,
-        if_none_match,
-        cache_control,
+    read_record: Callable[[], NetworkRecord] = partial(
+        holder.get_network_record, name, version_id=version
     )
+    read_version = version
+    if not attribute:
+        record = _read_record_of_every_result(holder, name, version, coordinate)
+        read_record, read_version = lambda: record, record.version.version_id
+    unchanged = _find_unchanged_series_response(read_record, wanted, if_none_match, cache_control)
     if unchanged is not None:
         return unchanged
     read = holder.read_output_series(
         name,
-        version_id=version,
+        version_id=read_version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
         offset=offset,
         limit=limit,
         staging_id=get_correlation_id(request),
+        coordinates=coordinate,
     )
     return _build_series_json_response(
         read,
@@ -3677,14 +3966,18 @@ def get_network_output_series_index(
     name: NetworkNameSegment,
     response: Response,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
     if_none_match: IfNoneMatch = None,
 ) -> schemas.NetworkSeriesIndex | Response:
+    _validate_one_label_for_each_dimension(attribute or (), coordinate, ("query", "attribute"))
     holder = projects.get(project)
-    wanted = _SeriesRequest.build(_OUTPUT_SERIES_INDEX, component_type, attribute, component)
+    wanted = _SeriesRequest.build(
+        _OUTPUT_SERIES_INDEX, component_type, attribute, component, coordinates=coordinate
+    )
     cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version),
@@ -3700,7 +3993,10 @@ def get_network_output_series_index(
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
+        coordinates=coordinate,
     )
+    if not attribute:
+        validate_result_labels(coordinate, index.record.dimensions)
     return _build_series_index_resource(
         index,
         response,
@@ -3732,6 +4028,9 @@ def get_network_output_series_csv(
     request: Request,
     projects: ProjectsDep,
 ) -> StreamingResponse:
+    _validate_one_label_for_each_dimension(
+        [body.attribute], body.coordinates, ("body", "attribute")
+    )
     written = projects.get(project).read_output_series_csv(
         name,
         url_token=body.type,
@@ -3739,6 +4038,7 @@ def get_network_output_series_csv(
         component_names=body.components,
         version_id=VersionId(body.version),
         staging_id=get_correlation_id(request),
+        coordinates=body.coordinates,
     )
     return _build_series_csv_response(written, body)
 
@@ -3764,14 +4064,20 @@ def get_network_output_series_item(
     component_name: ComponentNameSegment,
     request: Request,
     projects: ProjectsDep,
+    coordinate: CoordinateQuery,
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
     if_none_match: IfNoneMatch = None,
 ) -> Response:
+    _validate_one_label_for_each_dimension([attribute], coordinate, ("path", "attribute"))
     holder = projects.get(project)
     wanted = _build_item_request(
-        _OUTPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
+        _OUTPUT_SERIES_ITEM,
+        SeriesItem(component_type, attribute, component_name),
+        offset,
+        limit,
+        coordinate,
     )
     cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
@@ -3790,6 +4096,7 @@ def get_network_output_series_item(
             offset=offset,
             limit=limit,
             staging_id=get_correlation_id(request),
+            coordinates=coordinate,
         )
         return _build_series_json_response(
             read,
@@ -4972,16 +5279,19 @@ def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | No
     "/runs/{id}/results",
     operation_id="get_run_results",
     response_model=schemas.RunResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 422),
     tags=["runs"],
 )
-def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
+def get_run_results(
+    run_id: RunIdSegment, runner: RunnerDep, coordinate: CoordinateQuery
+) -> schemas.RunResults:
     result = runner.get_result(run_id)
+    validate_result_labels(coordinate, result.dimensions)
     return schemas.RunResults(
         run_id=run_id,
         objective=find_objective(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
-        outputs=build_outputs(result),
+        outputs=build_outputs(build_result_at_labels(result, coordinate, result.dimensions)),
         constraints=build_constraint_results(result),
         global_constraints=build_global_constraint_results(result),
     )
@@ -5024,9 +5334,10 @@ class _AuthoredNetwork(NamedTuple):
 def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
     key, version = runner.get_authored_version(run_id)
     try:
-        name = runner.networks.get_record(key, version_id=version).framework_name
+        record = runner.networks.get_record(key, version_id=version)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
+    name = record.framework_name
     return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
 
 

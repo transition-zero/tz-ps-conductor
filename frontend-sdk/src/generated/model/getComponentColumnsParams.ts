@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { CoordinateParameter } from './coordinateParameter.ts';
 import type { SeriesAggregate } from './seriesAggregate.ts';
 
 export type GetComponentColumnsParams = {
@@ -80,4 +81,9 @@ export type GetComponentColumnsParams = {
    * @minimum 0
    */
   offset?: number;
+  /**
+   * One label of a dimension the network holds, as `{dimension}={key}`. It may be repeated, once for each dimension. The read then answers, under each attribute's own name, the value the attribute takes at that label: the member where the component holds one, else the attribute's own value. A member of a named dimension is not answered under its own name. Without it, the read answers what is stored under each name. A dimension the network does not hold is refused with 422 `unknown-dimension`, and a key its dimension does not hold with 422 `unknown-label`. A value that is not `dimension=key`, and a dimension named twice, are refused with 422 `validation-failed`. The `ETag` of a read digests it, so two reads that differ only in it never share one.
+   * @items.pattern ^[^=]+=.+$
+   */
+  coordinate?: CoordinateParameter;
 };

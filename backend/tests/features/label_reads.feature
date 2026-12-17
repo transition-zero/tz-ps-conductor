@@ -349,9 +349,6 @@ Feature: Reading the values of one label
 
     Examples:
       | request                                                                                           | media type       |
-      | GET /results                                                                                      | application/json |
-      | GET /results/series                                                                               | application/json |
-      | GET /results/series:index                                                                         | application/json |
       | GET /results/series/generators/p%5Bscenario%3Dlow%5D/gas                                          | application/json |
       | GET /results/series?attribute=p%5Bscenario%3Dlow%5D                                               | application/json |
       | GET /results/series?attribute=marginal_cost                                                       | application/json |

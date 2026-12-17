@@ -23,8 +23,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.effective_values import (
-    find_effective_name,
-    find_member_family,
+    build_effective_names,
     find_unnamed_dimension,
     list_member_brackets,
     validate_coordinates,
@@ -130,9 +129,9 @@ def build_label_index(
     series: list[HeldSeries] = []
     stored: dict[SeriesIdentity, str] = {}
     for (component_type, component_name), held_names in names.items():
-        for family in {find_member_family(name, dimensions) or name for name in held_names}:
-            name = find_effective_name(family, coordinates, held_names, dimensions)
-            found = SeriesIdentity(component_type, component_name, name or family)
+        effective = build_effective_names(held_names, coordinates, dimensions)
+        for family, name in effective.items():
+            found = SeriesIdentity(component_type, component_name, name)
             if found not in lengths:
                 continue
             answered = found._replace(attribute=family)

@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from tz_ps_models.component import ComponentKey
+from tz_ps_models.dimensions import NetworkDimension
 from tz_ps_models.errors import UnknownAttributeError
 from tz_ps_models.float_array import serialize_json_number
 from tz_ps_models.parameter import Parameter
@@ -174,6 +175,10 @@ class RunResult(BaseModel):
     timesteps: tuple[str, ...] = ()
     """The labels the result parameters are indexed by, chosen by the solver: a network
     that declares none is solved against the axis its framework invents."""
+
+    dimensions: tuple[NetworkDimension, ...] = ()
+    """What the solved network holds. A result parameter of a network that holds one is a
+    member, named ``attribute[dimension=key]``, and these say which labels there are."""
 
     attributes: tuple[RunAttribute, ...] = ()
     result_parameters: Mapping[ComponentKey, tuple[Parameter, ...]] = {}

@@ -63,6 +63,7 @@ from tz_ps_conductor.capabilities import (
     Capabilities,
     CapabilityReason,
     build_mcp_server_capability,
+    build_network_dimensions,
     build_network_files,
     build_network_history,
     build_run_measures,
@@ -729,6 +730,7 @@ def build_capabilities(
         mcp_server=build_mcp_server_capability(
             serves_mcp, mcp_own_port, mcp_failure, mcp_allows_deletes
         ),
+        network_dimensions=build_network_dimensions(get_dimension_limits().max_labels),
     )
 
 

@@ -83,6 +83,7 @@ import type {
   DeleteNetworkSeriesItemParams,
   DerivedValueCheck,
   DerivedValueResults,
+  DimensionsCheck,
   Error,
   ExpressionPreview,
   ExpressionPreviewRequest,
@@ -105,6 +106,7 @@ import type {
   NetworkCopy,
   NetworkCreate,
   NetworkDerivedValues,
+  NetworkDimensions,
   NetworkMeasures,
   NetworkPage,
   NetworkResults,
@@ -1753,6 +1755,194 @@ export const useCheckNetworkConstraints = <TError = ErrorType<Error>,
       > => {
       return useMutation(getCheckNetworkConstraintsMutationOptions(options), queryClient);
     }
+    export const getWriteNetworkDimensionsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/dimensions`
+}
+
+/**
+ * Saves a new version holding the dimensions sent, in place of every one the
+ * network held. This is how a client declares stochastic scenarios, changes
+ * their weights or names, and adds or removes one. Its results are dropped and
+ * the network reports `not_run`, as for any other edit. The dimensions the
+ * network already holds write nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * A label keeps its `key` for as long as the network holds it. A label sent
+ * with no key is new, and the server makes its key. A label the network holds
+ * and the body leaves out must be named in `removed_labels`, and each member
+ * of it is removed in the same version. `POST …/dimensions:check` reports the
+ * problems and the count of members first.
+ * @summary Replace a network's dimensions.
+ */
+export const writeNetworkDimensions = async (project: string,
+    name: string,
+    networkDimensions: NetworkDimensions, options?: Parameters<typeof customFetch>[1]): Promise<NetworkVersion> => {
+
+  return customFetch<NetworkVersion>(getWriteNetworkDimensionsUrl(project,name),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(networkDimensions)
+  }
+);}
+
+
+
+
+
+export const getWriteNetworkDimensionsMutationKey = () => ['writeNetworkDimensions'] as const;
+
+export const getWriteNetworkDimensionsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDimensions>>, TError,WriteNetworkDimensionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDimensions>>, TError,WriteNetworkDimensionsMutationVariables, TContext> => {
+
+const mutationKey = getWriteNetworkDimensionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof writeNetworkDimensions>>, WriteNetworkDimensionsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  writeNetworkDimensions(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type WriteNetworkDimensionsMutationResult = NonNullable<Awaited<ReturnType<typeof writeNetworkDimensions>>>
+    export type WriteNetworkDimensionsMutationBody = NetworkDimensions
+    export type WriteNetworkDimensionsMutationError = ErrorType<Error>
+    export type WriteNetworkDimensionsMutationVariables = {project: string;name: string;data: NetworkDimensions}
+
+    /**
+ * Saves a new version holding the dimensions sent, in place of every one the
+ * network held. This is how a client declares stochastic scenarios, changes
+ * their weights or names, and adds or removes one. Its results are dropped and
+ * the network reports `not_run`, as for any other edit. The dimensions the
+ * network already holds write nothing, and the body reports the current
+ * version, whatever `If-Match` says.
+ *
+ * A label keeps its `key` for as long as the network holds it. A label sent
+ * with no key is new, and the server makes its key. A label the network holds
+ * and the body leaves out must be named in `removed_labels`, and each member
+ * of it is removed in the same version. `POST …/dimensions:check` reports the
+ * problems and the count of members first.
+ * @summary Replace a network's dimensions.
+ */
+export const useWriteNetworkDimensions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkDimensions>>, TError,WriteNetworkDimensionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof writeNetworkDimensions>>,
+        TError,
+        WriteNetworkDimensionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getWriteNetworkDimensionsMutationOptions(options), queryClient);
+    }
+    export const getCheckNetworkDimensionsUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/dimensions:check`
+}
+
+/**
+ * Checks the body of a `PUT …/dimensions` against the network's current
+ * version, and answers what that write would refuse about the dimensions, and
+ * how many members it would remove with each removed label. Nothing is
+ * written. The check reads no other value of the network, so the write can
+ * still be refused for a value its framework refuses. For a dimension the body
+ * grows past the label limit, it reports the limit and the removals alone.
+ * @summary Check new dimensions against a network, writing nothing.
+ */
+export const checkNetworkDimensions = async (project: string,
+    name: string,
+    networkDimensions: NetworkDimensions, options?: Parameters<typeof customFetch>[1]): Promise<DimensionsCheck> => {
+
+  return customFetch<DimensionsCheck>(getCheckNetworkDimensionsUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(networkDimensions)
+  }
+);}
+
+
+
+
+
+export const getCheckNetworkDimensionsMutationKey = () => ['checkNetworkDimensions'] as const;
+
+export const getCheckNetworkDimensionsMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDimensions>>, TError,CheckNetworkDimensionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDimensions>>, TError,CheckNetworkDimensionsMutationVariables, TContext> => {
+
+const mutationKey = getCheckNetworkDimensionsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof checkNetworkDimensions>>, CheckNetworkDimensionsMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  checkNetworkDimensions(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CheckNetworkDimensionsMutationResult = NonNullable<Awaited<ReturnType<typeof checkNetworkDimensions>>>
+    export type CheckNetworkDimensionsMutationBody = NetworkDimensions
+    export type CheckNetworkDimensionsMutationError = ErrorType<Error>
+    export type CheckNetworkDimensionsMutationVariables = {project: string;name: string;data: NetworkDimensions}
+
+    /**
+ * Checks the body of a `PUT …/dimensions` against the network's current
+ * version, and answers what that write would refuse about the dimensions, and
+ * how many members it would remove with each removed label. Nothing is
+ * written. The check reads no other value of the network, so the write can
+ * still be refused for a value its framework refuses. For a dimension the body
+ * grows past the label limit, it reports the limit and the removals alone.
+ * @summary Check new dimensions against a network, writing nothing.
+ */
+export const useCheckNetworkDimensions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof checkNetworkDimensions>>, TError,CheckNetworkDimensionsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof checkNetworkDimensions>>,
+        TError,
+        CheckNetworkDimensionsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCheckNetworkDimensionsMutationOptions(options), queryClient);
+    }
     export const getCheckNetworkDerivedValuesUrl = (project: string,
     name: string,) => {
 
@@ -2160,7 +2350,7 @@ export const useSliceNetworkTimesteps = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["type","attribute","component"];
+    const explodeParameters = ["type","attribute","component","coordinate"];
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
@@ -2686,7 +2876,7 @@ export const useUpdateNetworkSeries = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["type","attribute","component"];
+    const explodeParameters = ["type","attribute","component","coordinate"];
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
@@ -3078,6 +3268,14 @@ export const useGetNetworkSeriesCsv = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -4469,6 +4667,14 @@ export const useRestoreNetworkVersion = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -5093,7 +5299,7 @@ export const useQueryNetworkMeasures = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["type","attribute","component"];
+    const explodeParameters = ["type","attribute","component","coordinate"];
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
@@ -5422,7 +5628,7 @@ export const getGetNetworkOutputSeriesIndexUrl = (project: string,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
-    const explodeParameters = ["type","attribute","component"];
+    const explodeParameters = ["type","attribute","component","coordinate"];
 
     if (Array.isArray(value) && explodeParameters.includes(key)) {
       value.forEach((v) => {
@@ -5790,6 +5996,14 @@ export const useGetNetworkOutputSeriesCsv = <TError = ErrorType<Error>,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))

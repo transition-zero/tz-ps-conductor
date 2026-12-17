@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from tz_ps_models.attribute_names import build_member_name, find_member_name
 from tz_ps_models.errors import LabelRequiredError, UnknownDimensionError, UnknownLabelError
+from tz_ps_models.parameter import ValueType
 
 if TYPE_CHECKING:
     from tz_ps_models.component import ComponentModel
@@ -96,6 +97,30 @@ def find_effective_name(
     if required is not None:
         raise LabelRequiredError(attribute, required)
     return None
+
+
+def build_effective_names(
+    held: Collection[str], coordinates: Mapping[str, str], dimensions: Iterable[str]
+) -> dict[str, str]:
+    """For each attribute a component holds a value of at ``coordinates``, the name among
+    ``held`` that holds it, in the order of the attributes' names. Takes what
+    ``find_effective_name`` takes, and raises what it raises."""
+    named = tuple(dimensions)
+    families = {find_member_family(name, named) or name for name in held}
+    names = {
+        family: find_effective_name(family, coordinates, held, named) for family in sorted(families)
+    }
+    return {family: stored for family, stored in names.items() if stored is not None}
+
+
+def build_member_value(value: float, value_type: ValueType | None) -> bool | int | float:
+    """``value`` as a plain value of an attribute of ``value_type`` holds it. A member
+    holds a float whatever the type of its attribute, and it holds no text."""
+    if value_type is ValueType.BOOL:
+        return value != 0
+    if value_type is ValueType.INT and float(value).is_integer():
+        return int(value)
+    return value
 
 
 def find_effective_value(

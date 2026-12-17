@@ -84,6 +84,7 @@ import type {
   DerivedValueResults,
   Error,
   GetRunLogParams,
+  GetRunResultsParams,
   ListRunsParams,
   MeasureQuery,
   NetworkDerivedValues,
@@ -1331,20 +1332,35 @@ export function useGetRunLogSuspense<TData = Awaited<ReturnType<typeof getRunLog
 
 
 
-export const getGetRunResultsUrl = (id: string,) => {
+export const getGetRunResultsUrl = (id: string,
+    params?: GetRunResultsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
 
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/runs/${encodeURIComponent(String(id))}/results`
+  return stringifiedParams.length > 0 ? `/runs/${encodeURIComponent(String(id))}/results?${stringifiedParams}` : `/runs/${encodeURIComponent(String(id))}/results`
 }
 
 /**
  * @summary Get a completed run's objective and output series.
  */
-export const getRunResults = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<RunResults> => {
+export const getRunResults = async (id: string,
+    params?: GetRunResultsParams, options?: Parameters<typeof customFetch>[1]): Promise<RunResults> => {
 
-  return customFetch<RunResults>(getGetRunResultsUrl(id),
+  return customFetch<RunResults>(getGetRunResultsUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -1357,23 +1373,25 @@ export const getRunResults = async (id: string, options?: Parameters<typeof cust
 
 
 
-export const getGetRunResultsQueryKey = (id: string,) => {
+export const getGetRunResultsQueryKey = (id: string,
+    params?: GetRunResultsParams,) => {
     return [
-    `/runs/${id}/results`
+    `/runs/${id}/results`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetRunResultsQueryOptions = <TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetRunResultsQueryOptions = <TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetRunResultsQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetRunResultsQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunResults>>> = ({ signal }) => getRunResults(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunResults>>> = ({ signal }) => getRunResults(id,params, { signal, ...requestOptions });
 
 
 
@@ -1388,7 +1406,8 @@ export type GetRunResultsQueryError = ErrorType<Error>
 
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
+ id: string,
+    params: undefined |  GetRunResultsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRunResults>>,
           TError,
@@ -1399,7 +1418,8 @@ export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRunResults>>,
           TError,
@@ -1410,16 +1430,18 @@ export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetRunResultsQueryOptions(id,options)
+  const queryOptions = getGetRunResultsQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1431,16 +1453,17 @@ export function useGetRunResults<TData = Awaited<ReturnType<typeof getRunResults
 
 
 
-export const getGetRunResultsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetRunResultsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetRunResultsQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetRunResultsQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunResults>>> = ({ signal }) => getRunResults(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunResults>>> = ({ signal }) => getRunResults(id,params, { signal, ...requestOptions });
 
 
 
@@ -1455,26 +1478,30 @@ export type GetRunResultsSuspenseQueryError = ErrorType<Error>
 
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params: undefined |  GetRunResultsParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /** @summary Get a completed run's objective and output series. */
 export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRunResults>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunResultsParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunResults>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetRunResultsSuspenseQueryOptions(id,options)
+  const queryOptions = getGetRunResultsSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

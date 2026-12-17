@@ -54,6 +54,7 @@
  */
 import type { ComponentBody } from './componentBody.ts';
 import type { ComponentOutputs } from './componentOutputs.ts';
+import type { ComponentPageMembers } from './componentPageMembers.ts';
 
 export interface ComponentPage {
   /** The version these components are from. */
@@ -70,4 +71,6 @@ export interface ComponentPage {
   offset: number;
   /** Present only when the read is sent `outputs=true`. */
   outputs?: ComponentOutputs;
+  /** Present only when the read is sent a `coordinate`. Each attribute that an item answers from a member, with the names of those components in the order of `items`. Every other value of an item is the attribute's own. */
+  members?: ComponentPageMembers;
 }

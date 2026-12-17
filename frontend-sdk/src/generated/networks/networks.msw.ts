@@ -66,6 +66,7 @@ import type {
   ConstraintCheckRequest,
   DerivedValueCheck,
   DerivedValueResults,
+  DimensionsCheck,
   ExpressionPreview,
   ExpressionPreviewRequest,
   GroupedValues,
@@ -75,6 +76,7 @@ import type {
   NetworkCopy,
   NetworkCreate,
   NetworkDerivedValues,
+  NetworkDimensions,
   NetworkMeasures,
   NetworkPage,
   NetworkResults,
@@ -103,6 +105,7 @@ import {
   getCalculateNetworkDerivedValuesResponseMock,
   getCheckNetworkConstraintsResponseMock,
   getCheckNetworkDerivedValuesResponseMock,
+  getCheckNetworkDimensionsResponseMock,
   getCompareNetworkVersionsResponseMock,
   getCopyNetworkResponseMock,
   getCreateNetworkResponseMock,
@@ -132,12 +135,13 @@ import {
   getUpdateNetworkSeriesResponseMock,
   getWriteNetworkConstraintsResponseMock,
   getWriteNetworkDerivedValuesResponseMock,
+  getWriteNetworkDimensionsResponseMock,
   getWriteNetworkSeriesItemResponseMock,
   getWriteNetworkSnapshotWeightingsResponseMock,
   getWriteNetworkTimestepsResponseMock
 } from './networks.faker.ts';
 
-export { getListAllNetworksResponseMock, getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getGetNetworkSnapshotWeightingsResponseMock, getWriteNetworkSnapshotWeightingsResponseMock, getWriteNetworkConstraintsResponseMock, getWriteNetworkDerivedValuesResponseMock, getCheckNetworkConstraintsResponseMock, getCheckNetworkDerivedValuesResponseMock, getPreviewNetworkExpressionResponseMock, getQueryNetworkValuesResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesCsvResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock, getGetNetworkDerivedValueResultsResponseMock, getCalculateNetworkDerivedValuesResponseMock, getQueryNetworkMeasuresResponseMock, getGetNetworkOutputSeriesResponseMock, getGetNetworkOutputSeriesIndexResponseMock, getGetNetworkOutputSeriesCsvResponseMock, getGetNetworkOutputSeriesItemResponseMock } from './networks.faker.ts';
+export { getListAllNetworksResponseMock, getListNetworksResponseMock, getCreateNetworkResponseMock, getGetNetworkResponseMock, getUpdateNetworkResponseMock, getCopyNetworkResponseMock, getWriteNetworkTimestepsResponseMock, getGetNetworkSnapshotWeightingsResponseMock, getWriteNetworkSnapshotWeightingsResponseMock, getWriteNetworkConstraintsResponseMock, getWriteNetworkDerivedValuesResponseMock, getCheckNetworkConstraintsResponseMock, getWriteNetworkDimensionsResponseMock, getCheckNetworkDimensionsResponseMock, getCheckNetworkDerivedValuesResponseMock, getPreviewNetworkExpressionResponseMock, getQueryNetworkValuesResponseMock, getSliceNetworkTimestepsResponseMock, getGetNetworkSeriesResponseMock, getUpdateNetworkSeriesResponseMock, getGetNetworkSeriesIndexResponseMock, getGetNetworkSeriesCsvResponseMock, getGetNetworkSeriesItemResponseMock, getWriteNetworkSeriesItemResponseMock, getDeleteNetworkSeriesItemResponseMock, getListNetworkVersionsResponseMock, getCompareNetworkVersionsResponseMock, getGetNetworkVersionResponseMock, getRestoreNetworkVersionResponseMock, getGetNetworkResultsResponseMock, getGetNetworkDerivedValueResultsResponseMock, getCalculateNetworkDerivedValuesResponseMock, getQueryNetworkMeasuresResponseMock, getGetNetworkOutputSeriesResponseMock, getGetNetworkOutputSeriesIndexResponseMock, getGetNetworkOutputSeriesCsvResponseMock, getGetNetworkOutputSeriesItemResponseMock } from './networks.faker.ts';
 
 
 export const getListAllNetworksMockHandler = (overrideResponse?: NetworkSummaryPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<NetworkSummaryPage> | NetworkSummaryPage), options?: RequestHandlerOptions) => {
@@ -289,6 +293,30 @@ export const getCheckNetworkConstraintsMockHandler = (overrideResponse?: Constra
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getCheckNetworkConstraintsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getWriteNetworkDimensionsMockHandler = (overrideResponse?: NetworkVersion | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkDimensions>>[0]) => Promise<NetworkVersion> | NetworkVersion), options?: RequestHandlerOptions) => {
+  return http.put<{ project: string; name: string }, NetworkDimensions>('*/projects/:project/networks/:name/dimensions', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkDimensions>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getWriteNetworkDimensionsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCheckNetworkDimensionsMockHandler = (overrideResponse?: DimensionsCheck | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkDimensions>>[0]) => Promise<DimensionsCheck> | DimensionsCheck), options?: RequestHandlerOptions) => {
+  return http.post<{ project: string; name: string }, NetworkDimensions>('*/projects/:project/networks/:name/dimensions\\:check', async (info: Parameters<HttpResponseResolver<{ project: string; name: string }, NetworkDimensions>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCheckNetworkDimensionsResponseMock(),
       { status: 200
       })
   }, options)
@@ -585,6 +613,8 @@ export const getNetworksMock = () => [
   getWriteNetworkConstraintsMockHandler(),
   getWriteNetworkDerivedValuesMockHandler(),
   getCheckNetworkConstraintsMockHandler(),
+  getWriteNetworkDimensionsMockHandler(),
+  getCheckNetworkDimensionsMockHandler(),
   getCheckNetworkDerivedValuesMockHandler(),
   getPreviewNetworkExpressionMockHandler(),
   getQueryNetworkValuesMockHandler(),

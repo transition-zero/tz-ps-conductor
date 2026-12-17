@@ -26,7 +26,8 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.effective_values import (
-    find_effective_name,
+    build_effective_names,
+    build_member_value,
     find_member_family,
     find_unnamed_dimension,
     list_member_brackets,
@@ -332,11 +333,19 @@ def _build_effective_names(
         if (family := find_member_family(name, dimensions)) is not None
     }
     attributes = sorted({*attributes, *filter(columns.is_attribute_selected, families)})
+    # Only the names of a column are read, so a member of any other attribute that names
+    # a dimension the coordinates leave out is not refused here.
+    wanted = set(attributes)
+    effective = [
+        build_effective_names(
+            {name for name in names if (find_member_family(name, dimensions) or name) in wanted},
+            request.coordinates,
+            dimensions,
+        )
+        for names in valued
+    ]
     return {
-        attribute: [
-            find_effective_name(attribute, request.coordinates, names, dimensions) or attribute
-            for names in valued
-        ]
+        attribute: [names.get(attribute, attribute) for names in effective]
         for attribute in attributes
     }
 
@@ -455,8 +464,11 @@ def _build_column(
     value_type = None if parameter_type is None else parameter_type.value_type
     if stored is None:
         return [_build_value(component, attribute, held, value_type) for component in components]
+    # A result keeps the number its member holds, as a plain result of a network with no
+    # dimension is answered.
+    is_input = parameter_type is not None and not parameter_type.is_output_field
     return [
-        _build_value(component, name, held, value_type)
+        _build_value(component, name, held, value_type, is_member=is_input and name != attribute)
         for component, name in zip(components, stored, strict=True)
     ]
 
@@ -494,10 +506,15 @@ def _build_value(
     attribute: str,
     held: Mapping[SeriesIdentity, Any],
     value_type: ValueType | None,
+    *,
+    is_member: bool = False,
 ) -> ColumnValue:
     identity = SeriesIdentity(component["component_type"], component["name"], attribute)
     if identity in held:
-        return _as_column_value(held[identity], value_type)
+        value = held[identity]
+        if is_member and isinstance(value, int | float) and not isinstance(value, bool):
+            value = build_member_value(value, value_type)
+        return _as_column_value(value, value_type)
     value = component.get(attribute)
     return None if is_series_value(value) else _as_column_value(value, value_type)
 

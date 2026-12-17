@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ComponentTypeColumnsColumns } from './componentTypeColumnsColumns.ts';
+import type { ComponentTypeColumnsMembers } from './componentTypeColumnsMembers.ts';
 
 export interface ComponentTypeColumns {
   /** The name of each component of this type's page, in code-point order. Every column of the section holds one entry for each of these, in this order. */
@@ -64,4 +65,6 @@ export interface ComponentTypeColumns {
      * @minimum 0
      */
   total: number;
+  /** Present only when the read is sent a `coordinate`. Each column that answers a member for a component of the page, with the names of those components in the order of `name`. Every other entry of a column is the attribute's own value. */
+  members?: ComponentTypeColumnsMembers;
 }
