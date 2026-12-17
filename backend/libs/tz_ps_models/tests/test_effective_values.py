@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from tz_ps_models import ComponentModel, DimensionLabel, NetworkDimension, Parameter
 from tz_ps_models.effective_values import (
+    build_effective_names,
     find_effective_name,
     find_effective_value,
     validate_coordinates,
@@ -132,6 +133,28 @@ class TestTheNameAValueIsHeldUnder:
         found = find_effective_name("cost", coordinates, held, ["scenario", "period"])
 
         assert found == "cost[scenario=low]"
+
+
+class TestTheNamesAComponentIsReadUnder:
+    def test_each_attribute_names_the_member_or_the_plain_name_that_holds_it(self) -> None:
+        held = {"cost[scenario=high]", "cost", "limit", "flow[scenario=low]", "flow[scenario=high]"}
+
+        names = build_effective_names(held, {"scenario": "high"}, ["scenario"])
+
+        assert list(names.items()) == [
+            ("cost", "cost[scenario=high]"),
+            ("flow", "flow[scenario=high]"),
+            ("limit", "limit"),
+        ]
+
+    def test_an_attribute_that_holds_no_value_at_the_label_is_left_out(self) -> None:
+        names = build_effective_names({"cost[scenario=high]"}, {"scenario": "low"}, ["scenario"])
+
+        assert names == {}
+
+    def test_members_alone_read_with_no_coordinate_are_refused(self) -> None:
+        with pytest.raises(LabelRequiredError):
+            build_effective_names({"flow[scenario=low]"}, {}, ["scenario"])
 
 
 class TestTheCoordinatesOfARead:

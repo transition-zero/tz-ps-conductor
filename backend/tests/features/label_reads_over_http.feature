@@ -86,6 +86,30 @@ Feature: Reading the values of one label over HTTP
       | high | None  | {"marginal_cost": ["gas"]} |
       | low  | 60.0  | {}                         |
 
+  Scenario Outline: A component page over HTTP spells a member that is no finite number as it spells a plain value
+    Given in "high" the gas price Generator "gas" has a p_nom_max of float("inf")
+    And in "high" the gas price Generator "gas" has a marginal_cost of float("nan")
+    And the gas price Generator "solar" has a p_nom_max of float("inf")
+    And the scenarios network is saved
+    When the label read GET <path>coordinate=scenario=high is requested
+    Then the HTTP request answers 200 as application/json
+    And the HTTP body answers <read> as <answer>
+
+    Examples:
+      | path                                                                                                | read                                                            | answer                   |
+      | /components/generators?                                                                             | [item["p_nom_max"] for item in body["items"]]                   | ["Infinity", "Infinity"] |
+      | /components/generators?                                                                             | body["items"][0]["marginal_cost"]                               | "NaN"                    |
+      | /components:columns?type=generators&attribute=generators.p_nom_max&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["p_nom_max"]             | ["Infinity", "Infinity"] |
+      | /components:columns?type=generators&attribute=generators.p_nom_max&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["marginal_cost"][0]      | "NaN"                    |
+
+  Scenario: A component page over HTTP answers a whole number that a member holds as it answers a plain one
+    Given in "high" the gas price Generator "gas" has a min_up_time of 2
+    And the gas price Generator "solar" has a min_up_time of 3
+    And the scenarios network is saved
+    When the label read GET /components/generators?coordinate=scenario=high is requested
+    Then the HTTP request answers 200 as application/json
+    And the HTTP body answers [item["min_up_time"] for item in body["items"]] as [2, 3]
+
   Scenario: A component page over HTTP with no coordinate answers what is stored and names no member
     Given the scenarios network is saved
     When the label read GET /components/generators is requested
@@ -244,20 +268,30 @@ Feature: Reading the values of one label over HTTP
       | /components/generators?outputs=true&   | low  | {name: held["p_nom_opt"] for name, held in body["outputs"]["values"].items()} |
       | /components/generators?outputs=true&   | high | {name: held["p_nom_opt"] for name, held in body["outputs"]["values"].items()} |
 
-  Scenario Outline: The results over HTTP answer a result series of one value in one stochastic scenario
+  Scenario Outline: The results over HTTP answer a result of one value that differs between two stochastic scenarios
     Given a scenarios network "one" of 1 timesteps
     And the scenarios network holds bus "a"
-    And the scenarios network holds generator "gas" with bus="a", p_nom=1.0, marginal_cost=2.0
+    And the scenarios network holds generator "gas" with bus="a", p_nom=1.0, marginal_cost=-1.0
+    And the scenarios network holds generator "sink" with bus="a", p_nom=10.0, p_min_pu=-1.0, p_max_pu=0.0
     And the scenarios network holds scenarios low "Low" at 0.4 and high "High" at 0.6
+    And in "high" the gas price Generator "gas" has a p_max_pu of 0.5
     And the scenarios network is solved
-    When the label read GET <path>coordinate=scenario=low is requested
+    When the label read GET <path>coordinate=scenario=<key> is requested
     Then the HTTP request answers 200 as application/json
     And the HTTP body answers <read> as <answer>
 
     Examples:
-      | path                                 | read                                   | answer       |
-      | /results?series=false&               | body["outputs"]["generators"]["p"]     | {"gas": 0.0} |
-      | /components/generators?outputs=true& | body["outputs"]["values"]["gas"]["p"]  | 0.0          |
+      | path                                 | key  | read                                      | answer |
+      | /results?series=false&               | low  | body["outputs"]["generators"]["p"]["gas"] | 1.0    |
+      | /results?series=false&               | high | body["outputs"]["generators"]["p"]["gas"] | 0.5    |
+      | /components/generators?outputs=true& | low  | body["outputs"]["values"]["gas"]["p"]     | 1.0    |
+      | /components/generators?outputs=true& | high | body["outputs"]["values"]["gas"]["p"]     | 0.5    |
+
+  Scenario: The results of a run over HTTP look the run up once
+    Given the scenarios network is solved
+    When the label read GET /runs/{run}/results?coordinate=scenario=low is requested and each look-up of its run is counted
+    Then the HTTP request answers 200 as application/json
+    And the HTTP request looked its run up 1 time
 
   Scenario Outline: The results over HTTP read by a label name each result by its attribute alone
     Given the scenarios network is solved
@@ -337,18 +371,62 @@ Feature: Reading the values of one label over HTTP
 
   Scenario Outline: A read of the results over HTTP before a solve answers that the network is not solved
     Given the scenarios network is saved
-    When the label read GET <path> is requested
+    When the label read <request> is requested
+    Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
+
+    Examples: no coordinate, or a label the network holds
+      | request                                                      |
+      | GET /results                                                 |
+      | GET /results?coordinate=scenario=low                         |
+      | GET /results/series                                          |
+      | GET /results/series:index                                    |
+      | GET /results/series?coordinate=scenario=low                  |
+      | GET /results/series:index?coordinate=scenario=low            |
+      | GET /results/series/generators/p/gas?coordinate=scenario=low |
+
+    Examples: a coordinate that a solved network refuses
+      | request                                                                      |
+      | GET /results?coordinate=scenario=medium                                      |
+      | GET /results?series=false&coordinate=period=2030                             |
+      | GET /results/series?coordinate=scenario=medium                               |
+      | GET /results/series?coordinate=period=2030                                   |
+      | GET /results/series?attribute=p&coordinate=scenario=medium                   |
+      | GET /results/series:index?coordinate=scenario=medium                         |
+      | GET /results/series:index?coordinate=period=2030                             |
+      | GET /results/series:index?attribute=p&coordinate=scenario=medium             |
+      | GET /results/series/generators/p/gas?coordinate=scenario=medium              |
+      | POST /results/series:csv {"type": "generators", "attribute": "p", "components": [], "coordinates": {"scenario": "medium"}} |
+
+  Scenario Outline: A read of the results of a network with no dimension before a solve answers that the network is not solved
+    Given a scenarios network "plain" of 3 timesteps
+    And the scenarios network holds bus "a"
+    And the scenarios network holds generator "gas" with bus="a", p_nom=1.0, marginal_cost=2.0
+    And the scenarios network is saved
+    When the label read <request> is requested
     Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
 
     Examples:
-      | path                                                |
-      | /results                                            |
-      | /results?coordinate=scenario=low                    |
-      | /results/series                                     |
-      | /results/series:index                               |
-      | /results/series?coordinate=scenario=low             |
-      | /results/series:index?coordinate=scenario=low       |
-      | /results/series/generators/p/gas?coordinate=scenario=low |
+      | request                                                                    |
+      | GET /results?coordinate=scenario=high                                      |
+      | GET /results?series=false&coordinate=scenario=high                         |
+      | GET /results/series?coordinate=scenario=high                               |
+      | GET /results/series?attribute=p&coordinate=scenario=high                   |
+      | GET /results/series:index?coordinate=scenario=high                         |
+      | GET /results/series:index?attribute=p&coordinate=scenario=high             |
+      | GET /results/series/generators/p/gas?coordinate=scenario=high              |
+      | POST /results/series:csv {"type": "generators", "attribute": "p", "components": [], "coordinates": {"scenario": "high"}} |
+
+  Scenario Outline: A read of the results over HTTP before a solve is not answered as unchanged
+    Given the scenarios network is saved
+    When the label read GET <path> is requested with a validator the server takes as current
+    Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
+
+    Examples:
+      | path                                                        |
+      | /results/series?coordinate=scenario=medium                  |
+      | /results/series?attribute=p&coordinate=scenario=low         |
+      | /results/series:index?coordinate=scenario=medium            |
+      | /results/series/generators/p/gas?coordinate=scenario=medium |
 
   Scenario: Component columns and a component page over HTTP answer no result of a label before a solve
     Given the scenarios network is saved

@@ -26,7 +26,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.effective_values import (
-    find_effective_name,
+    build_effective_names,
     find_member_family,
     find_unnamed_dimension,
     list_member_brackets,
@@ -332,11 +332,19 @@ def _build_effective_names(
         if (family := find_member_family(name, dimensions)) is not None
     }
     attributes = sorted({*attributes, *filter(columns.is_attribute_selected, families)})
+    # Only the names of a column are read, so a member of any other attribute that names
+    # a dimension the coordinates leave out is not refused here.
+    wanted = set(attributes)
+    effective = [
+        build_effective_names(
+            {name for name in names if (find_member_family(name, dimensions) or name) in wanted},
+            request.coordinates,
+            dimensions,
+        )
+        for names in valued
+    ]
     return {
-        attribute: [
-            find_effective_name(attribute, request.coordinates, names, dimensions) or attribute
-            for names in valued
-        ]
+        attribute: [names.get(attribute, attribute) for names in effective]
         for attribute in attributes
     }
 

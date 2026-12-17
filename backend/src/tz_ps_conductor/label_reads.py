@@ -9,17 +9,18 @@ from tz_ps_models import (
     NetworkDimension,
     NetworkNoSeries,
     NetworkRecord,
-    NetworkStatus,
     RunResult,
     ValueKind,
+    ValueType,
 )
 from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.effective_values import (
-    find_effective_name,
+    build_effective_names,
     find_member_family,
     validate_coordinates,
 )
 from tz_ps_models.errors import LabelRequiredError
+from tz_ps_models.float_array import serialize_json_number
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_read import list_result_types, validate_series_labels
@@ -55,7 +56,7 @@ def build_result_at_labels(
     for key, parameters in result.result_parameters.items():
         held = {parameter.attribute: parameter for parameter in parameters}
         answered = []
-        for attribute, stored in _build_effective_names(held, coordinates, named).items():
+        for attribute, stored in build_effective_names(held, coordinates, named).items():
             parameter = held[stored]
             answered.append(
                 parameter
@@ -98,7 +99,7 @@ def build_bodies_at_labels(
         key = ComponentKey(body["name"], body["component_type"])
         own_constants = constants.get(key, {})
         valued = {name for name, value in body.items() if value is not None}
-        names = _build_effective_names(
+        names = build_effective_names(
             valued | series.get(key, set()) | set(own_constants), coordinates, named
         )
         kept = {
@@ -111,13 +112,22 @@ def build_bodies_at_labels(
                 continue
             members.setdefault(attribute, []).append(body["name"])
             if stored in own_constants:
-                kept[attribute] = own_constants[stored]
+                kept[attribute] = _build_body_number(own_constants[stored], declared, attribute)
             elif stored in body:
                 kept[attribute] = body[stored]
             else:
                 kept.pop(attribute, None)
         answered.append(kept)
     return answered, dict(sorted(members.items()))
+
+
+def _build_body_number(value: float, declared: ComponentType, attribute: str) -> object:
+    """``value`` as a body spells a number of ``attribute``. A member holds a float
+    whatever the type of its attribute, and a JSON dump writes one that is not finite as
+    null."""
+    parameter_type = declared.find_parameter_type(attribute)
+    is_whole = parameter_type is not None and parameter_type.value_type is ValueType.INT
+    return int(value) if is_whole and value.is_integer() else serialize_json_number(value)
 
 
 def _is_member_of(name: str, coordinates: Mapping[str, str], dimensions: Collection[str]) -> bool:
@@ -127,19 +137,6 @@ def _is_member_of(name: str, coordinates: Mapping[str, str], dimensions: Collect
     return member is not None and any(
         dimension in coordinates for dimension, _ in member.coordinates
     )
-
-
-def _build_effective_names(
-    held: Collection[str], coordinates: Mapping[str, str], dimensions: Sequence[str]
-) -> dict[str, str]:
-    """For each attribute a component holds a value of at ``coordinates``, the name among
-    ``held`` that holds it, in the order of the attributes' names."""
-    families = {find_member_family(name, dimensions) or name for name in held}
-    names = {
-        family: find_effective_name(family, coordinates, held, dimensions)
-        for family in sorted(families)
-    }
-    return {family: stored for family, stored in names.items() if stored is not None}
 
 
 def validate_series_read_labels(
@@ -154,8 +151,7 @@ def validate_series_read_labels(
     before the read runs. Raises what ``validate_series_labels`` raises.
 
     A read of outputs that names no attribute is a read of every result, so it also
-    raises what ``validate_result_labels`` raises. A version that holds no result is not
-    checked for that: the read says that it is not solved."""
+    raises what ``validate_result_labels`` raises."""
     spellings = ComponentTypeSpellings.find_for_framework(record.framework_name)
     validate_series_labels(
         attributes,
@@ -163,5 +159,5 @@ def validate_series_read_labels(
         record.dimensions,
         list_result_types(spellings, url_tokens) if are_outputs else (),
     )
-    if are_outputs and not attributes and record.version.status is NetworkStatus.SUCCEEDED:
+    if are_outputs and not attributes:
         validate_result_labels(coordinates, record.dimensions)

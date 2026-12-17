@@ -117,6 +117,20 @@ def find_effective_name(
     return None
 
 
+def build_effective_names(
+    held: Collection[str], coordinates: Mapping[str, str], dimensions: Iterable[str]
+) -> dict[str, str]:
+    """For each attribute a component holds a value of at ``coordinates``, the name among
+    ``held`` that holds it, in the order of the attributes' names. Takes what
+    ``find_effective_name`` takes, and raises what it raises."""
+    named = tuple(dimensions)
+    families = {find_member_family(name, named) or name for name in held}
+    names = {
+        family: find_effective_name(family, coordinates, held, named) for family in sorted(families)
+    }
+    return {family: stored for family, stored in names.items() if stored is not None}
+
+
 def find_effective_value(
     component: ComponentModel,
     attribute: str,
