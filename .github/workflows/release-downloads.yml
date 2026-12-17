@@ -1,0 +1,46 @@
+name: Release downloads
+
+# Posts a daily table of desktop downloads for each release to the nightly channel, through
+# the webhook in the repository secret SLACK_NIGHTLY_WEBHOOK_URL. It prints the table in the
+# run's log too, so with the secret unset the log still holds it.
+#
+# GitHub keeps a count only for files attached to a release, and the prune jobs of the
+# release workflows delete old nightlies, so their counts leave the totals with them.
+on:
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Post the download counts to Slack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+        run: |
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL#"${SLACK_WEBHOOK_URL%%[![:space:]]*}"}
+          SLACK_WEBHOOK_URL=${SLACK_WEBHOOK_URL%"${SLACK_WEBHOOK_URL##*[![:space:]]}"}
+          gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" \
+            | python3 backend/ci_scripts/release_downloads_slack_message.py --repo "$GH_REPO" \
+            > "$RUNNER_TEMP/message.json"
+          jq -r .text "$RUNNER_TEMP/message.json"
+          if [ -z "$SLACK_WEBHOOK_URL" ]; then
+            echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so the counts were not posted to Slack."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 30 \
+            -H 'Content-type: application/json' \
+            --data @"$RUNNER_TEMP/message.json" "$SLACK_WEBHOOK_URL"
