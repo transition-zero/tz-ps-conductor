@@ -114,13 +114,24 @@ function run(): void {
 		home: homedir(),
 		platform: process.platform,
 	};
-	const settings = readSettings(process.env, {
-		...installation,
-		loginPath: pathCache(
-			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
-			app.getVersion(),
-		),
-	});
+	const preferences = new Preferences(
+		path.join(app.getPath("userData"), "preferences.json"),
+		app.getVersion(),
+	);
+	// One read for the page and the backend, so a build with no stamped token, such as a
+	// nightly, sends from neither.
+	const usageToken = readUserpilotToken(app.getAppPath());
+	const settings = readSettings(
+		process.env,
+		{
+			...installation,
+			loginPath: pathCache(
+				path.join(app.getPath("userData"), LOGIN_PATH_FILE),
+				app.getVersion(),
+			),
+		},
+		{ token: usageToken, isOn: () => productTips.isOn },
+	);
 	const desktopLog = new LogFile(() => settings.desktopLog);
 	const log = (message: string) => {
 		console.log(message);
@@ -144,25 +155,17 @@ function run(): void {
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
-	const preferences = new Preferences(
-		path.join(app.getPath("userData"), "preferences.json"),
-		app.getVersion(),
-	);
-	const productTips = new ProductTips(
-		readUserpilotToken(app.getAppPath()),
-		preferences,
-		(token) => {
-			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
-			if (token === undefined) {
-				// Not loadingBackend: a committed page reads the token before its load finishes.
-				if (window && isBackend(window.webContents.getURL())) {
-					window.webContents.reload();
-				}
-			} else {
-				window?.webContents.send("product-tips:token", token);
+	const productTips = new ProductTips(usageToken, preferences, (token) => {
+		// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
+		if (token === undefined) {
+			// Not loadingBackend: a committed page reads the token before its load finishes.
+			if (window && isBackend(window.webContents.getURL())) {
+				window.webContents.reload();
 			}
-		},
-	);
+		} else {
+			window?.webContents.send("product-tips:token", token);
+		}
+	});
 	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;

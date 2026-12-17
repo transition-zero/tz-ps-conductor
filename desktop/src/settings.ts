@@ -25,6 +25,8 @@ import type { BackendCommand, BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_ROOT";
+export const USAGE_EVENTS_VARIABLE = "TZ_PS_CONDUCTOR_USAGE_EVENTS";
+export const USAGE_APP_TOKEN_VARIABLE = "TZ_PS_CONDUCTOR_USAGE_APP_TOKEN";
 export { CONFIG_VARIABLE };
 
 const DEFAULT_BACKEND = "tz-ps-conductor";
@@ -45,6 +47,15 @@ export interface DesktopSettings {
 	readonly desktopLog: string;
 }
 
+/** What the backend needs to send MCP usage events: the app token the build carries, and
+ * the user's usage-data choice, which `isOn` reads again at each launch. */
+export interface UsageEvents {
+	/** The token the release workflow stamps into the packaged `package.json`, which
+	 * `readUserpilotToken` reads. A local, pull request or nightly build has none. */
+	readonly token: string | undefined;
+	isOn(): boolean;
+}
+
 export interface Installation {
 	/** Where electron-builder puts `extraResources`: `process.resourcesPath`. */
 	readonly resourcesPath: string;
@@ -61,6 +72,7 @@ export interface Installation {
 export function readSettings(
 	env: NodeJS.ProcessEnv,
 	installation: Installation,
+	usageEvents?: UsageEvents,
 ): DesktopSettings {
 	const program = findBackendProgram(env, installation);
 	const root = env[ROOT_VARIABLE] || undefined;
@@ -134,6 +146,27 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
+	// A choice of no removes both variables, so a value the launching shell set cannot
+	// send events the user refused. A build with no token of its own leaves the
+	// environment alone, so these can be set by hand to try them.
+	const withUsageEvents = (launchEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+		if (usageEvents === undefined) {
+			return launchEnv;
+		}
+		if (!usageEvents.isOn()) {
+			const refused = { ...launchEnv };
+			delete refused[USAGE_EVENTS_VARIABLE];
+			delete refused[USAGE_APP_TOKEN_VARIABLE];
+			return refused;
+		}
+		return usageEvents.token === undefined
+			? launchEnv
+			: {
+					...launchEnv,
+					[USAGE_EVENTS_VARIABLE]: "true",
+					[USAGE_APP_TOKEN_VARIABLE]: usageEvents.token,
+				};
+	};
 	// The running backend keeps writing the file it was started with until it restarts.
 	let launchedLogFile: string | undefined;
 	return {
@@ -146,7 +179,7 @@ export function readSettings(
 			return {
 				command: program.command,
 				args: [...program.args, ...serve, ...args],
-				env,
+				env: withUsageEvents(env),
 				cwd: startingFolder(document),
 			};
 		},

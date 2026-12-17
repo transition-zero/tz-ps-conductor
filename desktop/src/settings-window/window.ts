@@ -38,7 +38,7 @@ export class SettingsWindow {
 
 	constructor(
 		controller: SettingsController,
-		productTips: Pick<ProductTips, "isOn" | "choose">,
+		productTips: Pick<ProductTips, "isOn" | "choose" | "hasToken">,
 		logDirectory: () => string,
 		icon?: string,
 	) {
@@ -56,6 +56,7 @@ export class SettingsWindow {
 			fromPage(async () => ({
 				...(await controller.view()),
 				productTips: productTips.isOn,
+				hasUsageToken: productTips.hasToken,
 			})),
 		);
 		ipcMain.handle(

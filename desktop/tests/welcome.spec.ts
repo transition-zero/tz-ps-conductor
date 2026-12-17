@@ -327,9 +327,19 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	expect(await call("view")).toEqual({ shown: true });
 });
 
-test("offers usage data on with a token, and turns it off without a restart only when setup finishes", async () => {
+test("offers usage data on with a token, and turning it off restarts the backend", async () => {
 	// Arrange
-	const { call, asked, restarts, preferences } = setUp({ token: "NX-test" });
+	// Read as the backend stops, so it proves the choice is kept before the restart that
+	// gives the backend its environment.
+	let keptAtRestart: unknown;
+	const { call, asked, restarts, preferences } = setUp({
+		token: "NX-test",
+		stop: async () => {
+			keptAtRestart = JSON.parse(
+				readFileSync(path.join(scratch, "preferences.json"), "utf8"),
+			).productTips;
+		},
+	});
 	const before = await call("view");
 	await call("set", { usageData: false });
 
@@ -339,13 +349,33 @@ test("offers usage data on with a token, and turns it off without a restart only
 
 	// Assert
 	expect(before).toMatchObject({ usageData: true });
-	expect(staged).toMatchObject({ usageData: false, changes: [] });
+	expect(staged).toMatchObject({
+		usageData: false,
+		changes: ["Usage data: off"],
+	});
 	expect(result).toEqual({ outcome: "applied" });
-	expect([asked, restarts]).toEqual([[], []]);
+	expect(asked[0]).toMatchObject({ detail: "Usage data: off" });
+	expect(restarts).toContain("start trial");
+	expect(keptAtRestart).toBe(false);
 	expect([preferences.productTips, preferences.welcomeShown]).toEqual([
 		false,
 		true,
 	]);
+});
+
+test("needs no restart for usage data in a build that carries no token", async () => {
+	// Arrange
+	const { call, asked, restarts, preferences } = setUp();
+
+	// Act
+	await call("set", { usageData: false });
+	const result = await call("apply");
+
+	// Assert
+	expect(await call("view")).not.toMatchObject({ usageData: false });
+	expect(result).toEqual({ outcome: "applied" });
+	expect([asked, restarts]).toEqual([[], []]);
+	expect(preferences.welcomeShown).toBe(true);
 });
 
 test("keeps the welcome open with its usage data choice when preferences cannot be written", async () => {

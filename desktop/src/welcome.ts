@@ -246,6 +246,7 @@ export class Welcome {
 			try {
 				preferences.welcomeShown = true;
 				this.#chooseUsageData();
+				this.#staged = {};
 			} catch (error) {
 				try {
 					preferences.welcomeShown = false;
@@ -267,6 +268,15 @@ export class Welcome {
 		}
 		let result: WelcomeApply;
 		let replaced: boolean;
+		// Before the save, because the backend reads the choice as the restart launches it.
+		const usageBefore = this.#chooseUsageData();
+		const putUsageBack = () => {
+			if (usageBefore !== undefined) {
+				try {
+					this.#options.productTips.choose(usageBefore);
+				} catch {}
+			}
+		};
 		try {
 			preferences.welcomeShown = true;
 			({ result, replaced } = await this.#save(settings));
@@ -275,6 +285,7 @@ export class Welcome {
 				// Resets in memory even when the file cannot be written.
 				preferences.welcomeShown = false;
 			} catch {}
+			putUsageBack();
 			throw error;
 		}
 		if (
@@ -282,8 +293,9 @@ export class Welcome {
 			result.outcome === "waiting" ||
 			result.outcome === "stopped"
 		) {
-			this.#chooseUsageData();
+			this.#staged = {};
 		} else {
+			putUsageBack();
 			try {
 				preferences.welcomeShown = false;
 			} catch {}
@@ -299,12 +311,25 @@ export class Welcome {
 		return result;
 	}
 
-	#chooseUsageData(): void {
+	/** Answers the choice as it was, for a failed apply to put back. The backend reads the
+	 * choice from its environment as it launches, so an apply that restarts it must
+	 * commit the choice first. */
+	#chooseUsageData(): boolean | undefined {
 		const { usageData } = this.#staged;
-		if (usageData !== undefined) {
-			this.#options.productTips.choose(usageData);
+		if (usageData === undefined) {
+			return undefined;
 		}
-		this.#staged = {};
+		const before = this.#options.productTips.isOn;
+		try {
+			this.#options.productTips.choose(usageData);
+		} catch (error) {
+			// Taken in memory before the write failed, so it goes back as `welcomeShown` does.
+			try {
+				this.#options.productTips.choose(before);
+			} catch {}
+			throw error;
+		}
+		return before === usageData ? undefined : before;
 	}
 
 	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when
@@ -350,7 +375,7 @@ export class Welcome {
 	} {
 		const changed: Partial<Record<keyof OwnedSettings, unknown>> = {};
 		const labels: string[] = [];
-		const { folder, gurobi, aiClients } = this.#staged;
+		const { folder, gurobi, aiClients, usageData } = this.#staged;
 		if (folder !== undefined && folder !== storage.folder) {
 			changed["storage.root_path"] = folder;
 			labels.push(`Data folder: ${this.#display(folder)}`);
@@ -363,6 +388,15 @@ export class Welcome {
 		if (aiClients !== undefined && aiClients !== settings["mcp.enabled"]) {
 			changed["mcp.enabled"] = aiClients;
 			labels.push(`AI agents: ${aiClients ? "on" : "off"}`);
+		}
+		// No owned key carries it: the backend reads the choice from its environment, so
+		// the label is here to make the restart that applies it one the user agrees to.
+		if (
+			this.#options.productTips.hasToken &&
+			usageData !== undefined &&
+			usageData !== this.#options.productTips.isOn
+		) {
+			labels.push(`Usage data: ${usageData ? "on" : "off"}`);
 		}
 		return { settings: changed as Partial<OwnedSettings>, labels };
 	}

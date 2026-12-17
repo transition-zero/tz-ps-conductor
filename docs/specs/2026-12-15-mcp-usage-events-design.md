@@ -310,10 +310,12 @@ The alternative, a `mcp.usage_app_token` config key, was rejected for that reaso
 environment variables are recorded in `backend/CLAUDE.md`, beside the two exceptions it
 already names.
 
-**The token is the one the page already carries, and the desktop app can supply it.** The
+**The token is the one the page already carries, and the desktop app supplies it.** The
 release workflow stamps that token into the packaged `package.json`, `readUserpilotToken`
 reads it, and `settings.ts` hands the backend the whole environment of the main process. So
-the desktop can pass the token it already holds, and ship no second credential.
+the desktop passes the token it already holds, and ships no second credential. A choice of
+no removes both variables from that environment, so a value the launching shell set cannot
+send events the user refused.
 
 The lookup answers the region, so a deployment sets no host of its own. Userpilot does run
 an EU ingest: the installed app's token resolves to `analytex-eu.userpilot.io`.
@@ -348,9 +350,14 @@ Every number this change gives is a count of installations, not of people.
 - No event names a project, a network or a version.
 - No number can be read for one user, or joined to a web UI session.
 - The frontend's own event list does not change, and no MCP event appears in the web UI.
-- The desktop app holds the user's `productTips` choice (`desktop/src/preferences.ts`) and
-  the backend cannot read it. Somebody must say whether that choice governs these events.
-  Until they do, the switch is off by default and no release sets the app token.
+- **The desktop app now supplies the token and the switch** (owner, 2026-12-17). The
+  user's one usage-data choice governs these events as well as the page's, and an answer
+  of yes that the user gave before this change counts as yes. The desktop reads the
+  stamped token once and gives it to the page and to the backend, so a build with no
+  token, such as a nightly, sends from neither. The backend reads the choice from its
+  environment as it launches, so a change to the choice restarts the backend, and the
+  desktop keeps the choice before that restart runs. A deployment that is not the desktop
+  app still sets both by hand.
 - **The MCP SDK's own log records still hold a tool name and the text of a refusal.** The
   SDK logs a refusal at INFO and a crash with its chained traceback at ERROR, and
   `tz_ps_conductor.telemetry` sends a log record on where the exporter is on. This is the
