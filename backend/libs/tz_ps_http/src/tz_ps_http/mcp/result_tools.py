@@ -165,9 +165,8 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         read_output_series.
 
         ``objective`` is the whole objective, so the capital cost of the capacity an
-        extendable component already holds is inside it. The solve keeps that cost apart,
-        as the ``objective_constant`` of the version's own metadata, which get_network
-        answers; this number already holds it, so do not add the two.
+        extendable component already holds is inside it. The solve keeps that part apart,
+        as the version's stored ``objective_constant``, and this number already holds it.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)

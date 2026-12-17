@@ -130,7 +130,7 @@ The tools call Python, so the HTTP serializer that refuses a non-finite objectiv
 A value that is absent is `null` with a reason. It is never zero.
 A stored `objective_constant` stays apart from the stored objective.
 The summary's `objective` is the two added, and the summary returns no constant beside it, which #3255 settled.
-A reader that wants the stored split reads the version's own `metadata`, which `get_network` answers.
+No tool answers the stored split: the version's `metadata` carries it, and the HTTP network read answers that.
 
 A problem with integer variables has no duals, and HiGHS reports a dual of 0 for each row of one.
 The PyPSA solver then writes no `marginal_price`, no `mu` and no `mu_*` output, and one metadata key, `duals_not_reported`, with the reason.

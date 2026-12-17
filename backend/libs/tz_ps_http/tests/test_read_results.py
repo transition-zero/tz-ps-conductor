@@ -645,7 +645,7 @@ def test_the_summary_s_description_says_the_objective_holds_the_constant(
 
     # Assert
     assert "``objective`` is the whole objective" in description
-    assert "do not add the two" in description
+    assert "this number already holds it" in description
 
 
 def test_the_group_of_global_constraints_is_listed_one_time_with_each_constraint_s_result(
