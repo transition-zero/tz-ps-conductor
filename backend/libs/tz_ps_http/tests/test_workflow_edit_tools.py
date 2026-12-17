@@ -4459,6 +4459,53 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
     assert "first-2" in str(_read_answer(beside)["form"])
 
 
+@pytest.mark.parametrize("is_moved_after", [False, True])
+def test_a_copy_that_moves_on_from_where_its_read_means_another_value_is_still_refused(
+    call_tool: CallTool, is_moved_after: bool
+) -> None:
+    # Arrange
+    settle = (
+        LoopBody()
+        .add_step("a", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+    )
+    other = (
+        LoopBody()
+        .add_step("p", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("q", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=settle)
+        .add_loop_until("other", max_passes=3, body=other)
+    )
+    after_p = {"after": "p"}
+    operations = (
+        [
+            {
+                "op": "duplicate_node",
+                "id": "a",
+                "position": {"start": {"frame": "other", "branch": "body"}},
+            },
+            _build_move("a-2", **after_p),
+        ]
+        if is_moved_after
+        else [{"op": "duplicate_node", "id": "a", "position": after_p}]
+    )
+
+    # Act
+    refusal = _read_refusal(_edit(call_tool, stored, *operations))
+
+    # Assert
+    assert refusal.startswith(
+        "the node 'a-2' would read 'p' as its input where the node that it copies reads what "
+        "this place cannot give"
+    )
+
+
 def _build_gap_chain() -> Workflow:
     """``n2`` names ``start`` as its input, past ``s0`` and ``n1``."""
     return (
