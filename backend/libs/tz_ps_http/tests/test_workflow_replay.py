@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+import re
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -21,7 +22,18 @@ from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
 from tz_ps_http.workflow_replay import build_workflow
 from tz_ps_testing.workflow_runs import WIND_MW, build_ten_years_workflow
-from tz_ps_testing.workflow_steps import Fuel, get_fuel, remove_components
+from tz_ps_testing.workflow_steps import (
+    Dispatch,
+    Fuel,
+    Stage,
+    calculate_component_count,
+    get_fuel,
+    get_fuel_or_dispatch,
+    get_stage,
+    list_stages,
+    read_objective,
+    remove_components,
+)
 from tz_ps_workflow import (
     All,
     Branch,
@@ -37,7 +49,13 @@ from tz_ps_workflow import (
     Workflow,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.graph import LoopStep, StepCall
+from tz_ps_workflow.graph import (
+    Comparison,
+    ConditionStep,
+    LoopStep,
+    StepCall,
+    iterate_graph_steps,
+)
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -818,3 +836,212 @@ def test_a_step_enum_named_as_a_built_in_type_does_not_take_that_name(
     catalog = workflow_replay._StepCatalog.build()
 
     assert catalog.get_variable_type("int", "variables.0.type") is int
+
+
+def _build_settled(carried: str) -> Workflow:
+    """``settle`` carries what the step or the variable called ``carried`` gives."""
+    test = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
+    workflow = (
+        Workflow("settle-a-value")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years, Output("load"))
+        .add_step("stages", list_stages, Output("load"))
+        .add_step("number", calculate, Output("load"), expression=WIND_MW)
+        .add_step("count", calculate_component_count, Output("load"), component_type="Generator")
+        .add_step("objective", read_objective, Output("number"), amount=1.0)
+        .add_step("stage", get_stage, Output("load"), generator="gas")
+        .add_step("fuel", get_fuel_or_dispatch, Output("load"), generator="gas")
+    )
+    start = Var(carried) if carried == "is_gas" else Output(carried)
+    settle = LoopBody().add_loop_until("settle", max_passes=3, body=test)
+    return workflow.add_for_each("each", items=Output("years-of-base"), body=settle, start=start)
+
+
+def _form_with_stop_value(carried: str, value: JsonValue) -> WorkflowForm:
+    document = build_workflow_form(_build_settled(carried)._graph).model_dump()
+    document["steps"][-1]["body"][0]["body"][0]["value"] = value
+    return WorkflowForm.model_validate(document)
+
+
+def _get_stop_value(workflow: Workflow) -> object:
+    [loop] = [step for step in iterate_graph_steps(workflow._graph) if isinstance(step, LoopStep)]
+    [check] = loop.finish_checks
+    return check.value
+
+
+@pytest.mark.parametrize(
+    ("carried", "value", "expected"),
+    [
+        pytest.param("number", 1, 1, id="int-in-a-float"),
+        pytest.param("number", 1.0, 1.0, id="float-in-a-float"),
+        pytest.param("count", 1, 1, id="int-in-an-int"),
+        pytest.param("is_gas", True, True, id="bool"),
+        pytest.param("objective", None, None, id="null-in-a-nullable-float"),
+        pytest.param("objective", 1, 1, id="int-in-a-nullable-float"),
+        pytest.param("stage", "final", Stage.FINAL, id="enum"),
+        pytest.param("fuel", "oil", Dispatch.OIL, id="one-enum-of-a-union"),
+    ],
+)
+def test_a_stop_value_that_the_builder_takes_keeps_its_type(
+    carried: str, value: JsonValue, expected: object
+) -> None:
+    built = _get_stop_value(build_workflow(_form_with_stop_value(carried, value)))
+
+    assert (type(built), built) == (type(expected), expected)
+
+
+@pytest.mark.parametrize(
+    ("carried", "value", "message"),
+    [
+        pytest.param("number", True, "holds True, which is not float", id="bool-in-a-float"),
+        pytest.param("number", None, "holds None, which is not float", id="null-in-a-float"),
+        pytest.param("is_gas", 1, "holds 1, which is not bool", id="int-in-a-bool"),
+        pytest.param("count", 1.5, "holds 1.5, which is not int", id="float-in-an-int"),
+        pytest.param("stage", "late", "holds 'late', which is not Stage", id="no-such-member"),
+        pytest.param("fuel", "gas", "could be read as more than one of", id="ambiguous-union"),
+    ],
+)
+def test_a_stop_value_of_another_type_is_refused(
+    carried: str, value: JsonValue, message: str
+) -> None:
+    with pytest.raises(InvalidWorkflowError, match=re.escape(message)) as refused:
+        build_workflow(_form_with_stop_value(carried, value))
+
+    assert refused.value.step_id == "settle"
+
+
+def _build_scoped_reads() -> Workflow:
+    """``outer`` carries a ``Stage``. ``tags`` names ``$loop_input`` as its start below another
+    step, so its form holds the start, and its items are stages too."""
+    inner = LoopBody().set_finished_when(
+        Comparison(LoopInput(), "==", Stage.FINAL), value=Stage.FINAL
+    )
+    same = (
+        LoopBody()
+        .add_loop_until("inner", max_passes=3, body=inner)
+        .add_condition(
+            "is-item", Comparison(LoopItem(), "==", Stage.DRAFT), then=Branch(), otherwise=Branch()
+        )
+    )
+    outer = (
+        LoopBody()
+        .set_finished_when(Comparison(Stage.FINAL, "==", LoopInput()), value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_for_each("tags", items=Output("stages"), body=same, start=LoopInput())
+        .add_condition(
+            "is-tagged",
+            Comparison(Output("tags"), "==", Stage.FINAL),
+            then=Branch(),
+            otherwise=Branch(),
+        )
+    )
+    return (
+        Workflow("read-in-scope")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("outer", max_passes=3, body=outer)
+    )
+
+
+def _list_tests(workflow: Workflow) -> list[str]:
+    """Each condition and each stop value, as text that tells ``1`` from ``1.0`` and a member of
+    an enum from its value."""
+    tests: list[str] = []
+    for step in iterate_graph_steps(workflow._graph):
+        if isinstance(step, ConditionStep):
+            tests.append(repr(step.condition))
+        if isinstance(step, LoopStep):
+            tests += [repr(check) for check in step.finish_checks]
+    return tests
+
+
+def test_a_read_of_the_loop_around_it_gives_its_type_to_the_value_beside_it() -> None:
+    workflow = _build_scoped_reads()
+
+    replayed = build_workflow(build_workflow_form(workflow._graph))
+
+    assert _list_tests(replayed) == _list_tests(workflow)
+
+
+def test_a_start_is_read_in_the_loop_around_its_own_loop() -> None:
+    """Each item of ``outer`` is a stage, and ``inner`` starts from it and takes years."""
+    inner = LoopBody().add_condition(
+        "is-year", Comparison(LoopItem(), "==", 2030), then=Branch(), otherwise=Branch()
+    )
+    is_final = Comparison(Output("inner"), "==", Stage.FINAL)
+    outer = (
+        LoopBody()
+        .add_step("again", load, Var("base"))
+        .add_step("years", list_years)
+        .add_for_each("inner", items=Output("years"), body=inner, start=LoopItem())
+        .add_condition("is-final", is_final, then=Branch(), otherwise=Branch())
+    )
+    workflow = (
+        Workflow("start-from-an-item")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_step("stage", get_stage, Output("load"), generator="gas")
+        .add_for_each("outer", items=Output("stages"), body=outer)
+    )
+
+    replayed = build_workflow(build_workflow_form(workflow._graph))
+
+    assert _list_tests(replayed) == _list_tests(workflow)
+
+
+def test_an_if_gives_the_type_that_a_loop_read_and_a_step_both_give() -> None:
+    again = LoopBody().add_condition("same", Var("is_gas"), then=Branch(), otherwise=Branch())
+    then = Branch().add_for_each("tags", items=Output("stages"), body=again, start=LoopInput())
+    is_final = Comparison(Output("either"), "==", Stage.FINAL)
+    body = (
+        LoopBody()
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_step("tag", get_stage, Output("again"), generator="gas")
+        .add_condition("either", Var("is_gas"), then=then, otherwise=Branch())
+        .add_condition("is-final", is_final, then=Branch(), otherwise=Branch())
+    )
+    workflow = (
+        Workflow("tag-either-way")
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("outer", max_passes=3, body=body)
+    )
+
+    replayed = build_workflow(build_workflow_form(workflow._graph))
+
+    assert _list_tests(replayed) == _list_tests(workflow)
+
+
+def test_a_whole_number_beside_a_read_of_its_loop_stays_an_integer() -> None:
+    """The builder takes an ``int`` where each loop here carries a ``float``."""
+    settle = LoopBody().set_finished_when(LoopInput() > 1, value=2)
+    inner = LoopBody().add_loop_until("settle", max_passes=3, body=settle)
+    outer = (
+        LoopBody()
+        .add_step("again", load, Var("base"))
+        .add_step("years", list_years)
+        .add_for_each("inner", items=Output("years"), body=inner, start=LoopInput())
+        .add_condition("is-three", Output("inner") > 3, then=Branch(), otherwise=Branch())
+        .add_condition("is-four", Output("is-three") > 4, then=Branch(), otherwise=Branch())
+    )
+    workflow = (
+        Workflow("count-in-floats")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("years-of-base", list_years)
+        .add_step("number", calculate, Output("load"), expression=WIND_MW)
+        .add_for_each("outer", items=Output("years-of-base"), body=outer)
+    )
+
+    replayed = build_workflow(build_workflow_form(workflow._graph))
+
+    assert _list_tests(replayed) == _list_tests(workflow)

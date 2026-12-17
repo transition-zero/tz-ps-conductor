@@ -277,8 +277,11 @@ later one sees what an earlier one did, and they are checked once and saved as o
 A refusal of any of them saves nothing.
 
 - `add_node`: `{{"op": "add_node", "node": {{...}}, "position": ..., "readers": "follow"}}`.
-  `node` is a step or a call as the form writes it. Leave its `id` out to have one built,
-  which the answer's `ids` gives.
+  `node` is any node as the form writes it, an If or a loop with the nodes inside it. Leave
+  an `id` out, at any level, to have one built; the answer's `ids` gives the id of each node
+  an operation put in, and the form those of the nodes inside it. Give an `id` to each node
+  that another node reads by name: a built id gets a number where its name is taken, and a
+  read of the plain name then reads the node that has it already.
 - `update_node`: `{{"op": "update_node", "id": ..., "set": {{...}}, "clear": [...],
   "new_id": ...}}`. `set` writes the fields it names, and `keywords` and `arguments` keep each
   key you leave out. `clear` takes a field out: `{{"field": "input"}}` makes a node read by
@@ -295,6 +298,15 @@ A refusal of any of them saves nothing.
   node.
 - `remove_node`: `{{"op": "remove_node", "id": ...}}`. An If or a loop goes with every node
   in it.
+
+A finished-when test has no id, so update_node, move_node and remove_node take
+`"test": {{"loop": "<loop until id>", "index": 0}}` in place of `id`. `index` counts that
+loop's tests from 0, as the operations before left them. `set` then takes `condition` and
+`value`. To add one, send a `finished_when` node to add_node with a position in the body of
+the loop until; `ids` gives its `{{"loop", "index"}}`. A loop until holds exactly one test by
+the end of the edit. To replace one, update it, or remove the old one first and then add the
+new one: a new test above the old one takes its index, so a removal of index 0 after the add
+would remove the new one.
 
 A position is `{{"after": "<node id>"}}`, `{{"before": "<node id>"}}`, `{{"start": <block>}}` or
 `{{"end": <block>}}`. A block is `"workflow"`, `{{"function": "<name>"}}`, or

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
 from itertools import zip_longest
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 from tz_ps_workflow._bridges import build_reader_slot
-from tz_ps_workflow._edit_operations import NodeSlot, SlotField
+from tz_ps_workflow._edit_operations import FinishCheckField, FinishCheckId, NodeSlot, SlotField
+from tz_ps_workflow._finish_check_edits import MovedFinishCheck
 from tz_ps_workflow._graph import WorkflowGraph, iterate_graph_steps
 from tz_ps_workflow._graph_editor import EditNotes, Pin
 from tz_ps_workflow._open_graph import build_bound_graph
@@ -47,7 +48,12 @@ class ReadChanges:
 
 
 def build_read_changes(
-    before: WorkflowGraph, after: WorkflowGraph, notes: EditNotes
+    before: WorkflowGraph,
+    after: WorkflowGraph,
+    notes: EditNotes,
+    *,
+    moved_checks: Iterable[MovedFinishCheck],
+    unchanged_checks: Collection[FinishCheckId],
 ) -> ReadChanges:
     """Both graphs are open, and ``after`` holds what the bridges gave. Refuses a read of a
     removed node, and a read whose node left it an input that it cannot hold, or none."""
@@ -56,8 +62,10 @@ def build_read_changes(
     was, now = build_sources(build_bound_graph(renamed)), build_sources(build_bound_graph(after))
     _validate_every_bridge_is_held(was, now, after, notes)
     changes = _build_changes(renamed, after, was, now, notes.added)
-    _validate_every_change_is_explained(changes, after, notes)
-    return ReadChanges(tuple(_iterate_rewired(changes)), _list_held_pins(now, after, notes))
+    _validate_every_change_is_explained(changes, after, notes, unchanged_checks)
+    of_moved = _build_changes_of_moved_checks(was, now, moved_checks)
+    rewired = dict.fromkeys([*_iterate_rewired(changes), *_iterate_rewired(of_moved)])
+    return ReadChanges(tuple(rewired), _list_held_pins(now, after, notes))
 
 
 def _validate_no_read_of_a_removed_node(graph: WorkflowGraph, notes: EditNotes) -> None:
@@ -88,18 +96,36 @@ def _validate_every_bridge_is_held(
 
 
 def _validate_every_change_is_explained(
-    changes: _Changes, graph: WorkflowGraph, notes: EditNotes
+    changes: _Changes,
+    graph: WorkflowGraph,
+    notes: EditNotes,
+    unchanged_checks: Collection[FinishCheckId],
 ) -> None:
-    """A backstop for the bridges: what a node reads changes only where an operation names the
-    node, where what it read left its place, or where what it reads now was put at one."""
+    """A backstop for the bridges: what a node or a test reads changes only where an operation
+    names it, where what it read left its place, or where what it reads now was put at one."""
     for slot, (was, now) in changes.items():
-        is_named = slot.slot.field is not SlotField.RESULT and slot.owner in notes.named
+        is_named = _is_named(slot, notes, unchanged_checks)
         is_explained = any(source.step_id in notes.left for source in was) or any(
             source.step_id in notes.arrived for source in now
         )
         if not is_named and not is_explained:
             why = f"where it read {build_sources_text(was)}, and no operation names it"
             raise _build_moved_refusal(slot, now, why, graph)
+
+
+def _is_named(
+    slot: OwnedSlot, notes: EditNotes, unchanged_checks: Collection[FinishCheckId]
+) -> bool:
+    """An operation names a test apart from its loop. The result of a function can have the
+    name of a node."""
+    match slot.slot.field:
+        case SlotField.RESULT:
+            return False
+        case SlotField.TEST:
+            check = FinishCheckId(slot.owner, cast(int, slot.slot.index))
+            return slot.owner in notes.named or check not in unchanged_checks
+        case _:
+            return slot.owner in notes.named
 
 
 def _build_moved_refusal(
@@ -134,6 +160,25 @@ def _build_changes(
         if slot.owner in (functions if slot.slot.field is SlotField.RESULT else nodes)
         and was.get(slot, ()) != now.get(slot, ())
     }
+
+
+def _build_changes_of_moved_checks(
+    was: Sources, now: Sources, moved: Iterable[MovedFinishCheck]
+) -> _Changes:
+    """By the slot that each test has now. ``_build_changes`` compares that slot with the test
+    that its loop held before, and leaves out a loop that the edit added."""
+    return {
+        _build_check_slot(check.now, part): (
+            was[_build_check_slot(check.was, part)],
+            now[_build_check_slot(check.now, part)],
+        )
+        for check in moved
+        for part in FinishCheckField
+    }
+
+
+def _build_check_slot(check: FinishCheckId, part: FinishCheckField) -> OwnedSlot:
+    return OwnedSlot(check.loop_id, NodeSlot(SlotField.TEST, part, check.index))
 
 
 def _list_ids(graph: WorkflowGraph) -> set[str]:

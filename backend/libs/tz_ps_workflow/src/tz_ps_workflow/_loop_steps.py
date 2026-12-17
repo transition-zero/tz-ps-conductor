@@ -35,28 +35,27 @@ def build_loop_step(
     start: Reference | None,
     body: tuple[Step | FinishCheck, ...],
     limit: LoopLimit,
+    *,
+    is_unfinished: bool = False,
 ) -> LoopStep:
     """``start`` is the input of the first pass. A reference's type is checked when the loop
-    joins its workflow."""
+    joins its workflow. ``is_unfinished`` leaves out the check that the body holds one
+    finished-when test."""
     validate_step_ids_beside_folders(_list_body_steps(body), "a loop body", "a pass")
     with locate_refusal(loop_id):
-        checked_start = _validate_loop(loop_id, start, body, limit)
+        checked_start = _validate_loop(loop_id, start)
+        if not is_unfinished:
+            _validate_stop_condition_count(loop_id, body)
+        _validate_limit(loop_id, limit)
     return LoopStep(loop_id, checked_start, copy.deepcopy(limit.max_passes), limit.on_limit, body)
 
 
-def _validate_loop(
-    loop_id: str,
-    start: Reference | None,
-    body: tuple[Step | FinishCheck, ...],
-    limit: LoopLimit,
-) -> Reference:
+def _validate_loop(loop_id: str, start: Reference | None) -> Reference:
     validate_step_id(loop_id)
     if start is None:
         raise MissingArgumentError(
             f"the loop {loop_id!r} has no step before it, so its first pass has no input"
         )
-    _validate_stop_condition_count(loop_id, body)
-    _validate_limit(loop_id, limit)
     return start
 
 

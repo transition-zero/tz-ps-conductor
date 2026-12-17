@@ -120,7 +120,7 @@ operation, of the guard, or of the check saves nothing.
 
 | `op` | Entry |
 |---|---|
-| `add_node` | `{node, position?, readers = "follow"}`. `node` is a step, call, condition, loop until or for each node in the form's JSON, frames with their bodies, or a finished-when test (`kind: "finished_when"`), whose position must be in a loop until's body. A node may leave out `id`, and is given one. |
+| `add_node` | `{node, position?, readers = "follow"}`. `node` is a step, call, condition, loop until or for each node in the form's JSON, frames with their bodies, or a finished-when test (`kind: "finished_when"`), whose position must be in a loop until's body. A node may leave out `id`, and is given one. A node that another node reads by name needs its `id`, because a built id gets a number where its name is taken, and the read then finds the node that has the plain name. |
 | `update_node` | `{id, set?, clear?, new_id?}` for a node, or `{test: {loop, index}, set?}` for a finished-when test. |
 | `move_node` | `{id, position, readers = "follow"}` or `{test: {loop, index}, position}`. |
 | `duplicate_node` | `{id, position?, readers = "follow"}`; the copy goes after the original by default. |
@@ -253,7 +253,17 @@ HTTP. That is row 8 of the API needs log, not something this epic changes.
   - a for each holds no tests, so a test whose `loop` names a for each, or whose position
     is outside a loop until's body, is refused;
   - an `add_node` of a test answers its `{loop, index}` as the form stands after the whole
-    batch.
+    batch;
+  - a loop until is stored with exactly one test, so an index above 0 names a test only
+    inside a batch that adds one before it removes the other. The count is checked at the end
+    of the batch, also for a loop the batch added. To replace a test, remove the old one first
+    and then add the new one: a new test above the old one takes index 0, so a removal of
+    index 0 after the add takes the new one out;
+  - its `value` is read by the type that its loop carries, and a literal which that type
+    takes as it stands is kept as sent: 1 stays 1 where the loop carries a float;
+  - a test moved to another loop is compared with itself where it stood, so `rewired` says
+    when its `$loop_input` or its `$pass_number` is now of another loop, also where the edit
+    added that loop or put a like test in its old place.
 - **A function** is named by its `name`, **an input** by its `name`, and **a parameter**
   by its `name` inside its function's entry.
 - **A position** is exactly one of:
@@ -311,7 +321,8 @@ So a field goes back to reading by position with `clear`, not by setting it to n
 
 A node an agent adds without an `id` gets the id the editor would build: the step's name
 in kebab case, with `-2`, `-3` … when taken (`buildNodeId`'s rule, written once on the
-server). `set_inputs` puts the inputs that have no default first, keeping each part's
+server). An If is `branch`, a loop until `loop` and a for each `each`, as in the editor, and
+a node inside an added frame may leave its `id` out too. `set_inputs` puts the inputs that have no default first, keeping each part's
 order, as the server requires and the editor does.
 
 ### The sources of a read
@@ -392,9 +403,10 @@ the source it had before, after any rename the batch made, unless:
 Anything else is refused, naming the node, the slot, and what it read before and would
 read after. The edit also compares every read at its end, as a backstop for the rules below: an
 unnamed node's read may change only where its old source left its place, or where its new source
-is a node that the batch put at one. "A node the batch did not name" means no operation names its id; a node that
-an operation names, adds, moves or removes is the agent's stated intent, and the guard
-does not judge it. One read is judged in every node: one that lost the node above it, where
+is a node that the batch put at one. A test counts as named where an operation adds or updates
+it, names its loop, or it ends in a different loop or at a different index. "A node the batch
+did not name" means no operation names its id; a node that an operation names, adds, moves or
+removes is the agent's stated intent, and the guard does not judge it. One read is judged in every node: one that lost the node above it, where
 the input that node left cannot be written into it, or where that node left none. An operation
 that names the node for something else, such as a keyword, does not say what it reads instead.
 
@@ -405,7 +417,9 @@ read, was, now}`, where `read` names the slot (`"input"`, `{"keyword": "limit"}`
 where no node and no input supplies the read. `$param` and `$loop_input` name no function and
 no loop, so where both ends would be written alike, each also holds `function` or `loop`: a
 step moved from one loop to another reads `{"$loop_input": {}, "loop": "a"}` and then
-`{"$loop_input": {}, "loop": "b"}`. A read that a node gains or loses, such as a call's
+`{"$loop_input": {}, "loop": "b"}`. A test that moves into a loop that held another is
+compared with that test and with itself, so one of its fields can have two entries, and the
+ends of both hold `loop` too. A read that a node gains or loses, such as a call's
 argument set for the first time, is reported too. A read is of a node or an input, so a plain
 value that replaces another is not in `rewired`. A pin is reported in `pinned`, a list of
 `{node, read, to}`, when the stored workflow writes it out. An agent that did not mean a
@@ -417,8 +431,8 @@ rewire reads it there and restores the version.
 **A refusal names a remedy that the edit then takes,** and the slot decides which. An input,
 an argument or a for each's `start` can be updated. A loop until's start, a loop's carry and
 what an If's branch gives hold no field, so the remedy is to add or move a node to the place
-that supplies them. A function's result, and a test (until 5b), cannot be set, so the remedy
-is to leave the node they read in place.
+that supplies them. A test is updated by its loop and index, or goes with its loop. A
+function's result cannot be set, so the remedy is to leave the node it reads in place.
 
 ### Removing a node from a chain
 
@@ -494,7 +508,9 @@ that reads nothing needs an input too, where its place gives one.
 
 A move is a removal at its old place and an insert at its new one, so it bridges at the
 first and joins at the second. A node can move more than once in a batch, and each departure
-bridges its own readers.
+bridges its own readers. A move past a finished-when test alone leaves the node between the
+same steps, so it neither bridges nor joins, and what an earlier operation left to the node or
+to the node below it stays.
 
 **A read that a bridge wrote out is still a read by position** until the batch ends. A node
 put directly above the reader later in the batch, with `readers: "follow"`, joins the chain
@@ -538,7 +554,9 @@ committed version is never turned into an error by what follows it.
   `created_at`, from the `StoredWorkflow` or `WorkflowRecord` the library's write
   returned.
 - **`ids`:** for an `edit_workflow`, the id each `add_node` and `duplicate_node` gave, in
-  operation order, and the `{loop, index}` of each test added.
+  operation order, and the `{loop, index}` of each test added. A node or a test that a later
+  operation of the batch removed is left out. A test that came in inside an added loop is not
+  listed while it is in that loop, and is once an operation moves it to another.
 - **`rewired` and `pinned`,** as above.
 - **`form`:** the form the tool built in memory from the returned `StoredWorkflow`'s graph
   (`build_workflow_form`), when the whole answer fits the response cap. When it does not,

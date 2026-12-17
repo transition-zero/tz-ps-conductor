@@ -93,9 +93,24 @@ class StepBlock(ABC):
         on_limit: OnLimit = OnLimit.STOP,
     ) -> Self:
         """The loop's first pass reads the output of the step before the loop."""
-        limit = LoopLimit(max_passes, on_limit)
+        return self._add_loop(loop_id, body, LoopLimit(max_passes, on_limit))
+
+    def _add_unfinished_loop(
+        self, loop_id: str, /, *, body: LoopBody, max_passes: int | Reference, on_limit: OnLimit
+    ) -> Self:
+        """As ``add_loop_until``, for a loop whose tests an edit can still change: its body can
+        hold none or several."""
+        return self._add_loop(loop_id, body, LoopLimit(max_passes, on_limit), is_unfinished=True)
+
+    def _add_loop(
+        self, loop_id: str, body: LoopBody, limit: LoopLimit, *, is_unfinished: bool = False
+    ) -> Self:
         step = build_loop_step(
-            loop_id, self.find_input_for_the_next_step(), body._list_items(), limit
+            loop_id,
+            self.find_input_for_the_next_step(),
+            body._list_items(),
+            limit,
+            is_unfinished=is_unfinished,
         )
         self._add_built_step(step)
         self._add_ids_by_position((loop_id, *body._ids_by_position))

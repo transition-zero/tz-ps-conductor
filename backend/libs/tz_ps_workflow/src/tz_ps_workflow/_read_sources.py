@@ -11,7 +11,7 @@ from tz_ps_workflow._call_arguments import read_call_arguments
 from tz_ps_workflow._changes import AttributeChange
 from tz_ps_workflow._comparisons import Condition
 from tz_ps_workflow._conditions import iterate_condition_sides
-from tz_ps_workflow._edit_operations import NodeSlot, SlotField
+from tz_ps_workflow._edit_operations import FinishCheckField, NodeSlot, SlotField
 from tz_ps_workflow._functions import find_call_input_parameter
 from tz_ps_workflow._graph import (
     CallStep,
@@ -48,10 +48,10 @@ class Scope:
 
 @dataclass(frozen=True)
 class Source:
-    """``loop_id`` names the loop whose pass supplies a loop input, an item or a pass number,
-    and ``function_name`` the function whose parameter a ``Var`` reads, because the reference
-    itself names neither. A ``Var`` with no ``function_name`` reads an input of the
-    workflow."""
+    """``loop_id`` names the loop whose pass supplies a loop input, an item, a pass number or a
+    previous value, and ``function_name`` the function whose parameter a ``Var`` reads, because
+    the reference itself names neither. A ``Var`` with no ``function_name`` reads an input of
+    the workflow."""
 
     reference: Reference | PassRead
     loop_id: str | None = None
@@ -107,7 +107,7 @@ def build_sources(graph: WorkflowGraph) -> Sources:
 
 def build_source(reference: Reference | PassRead, scope: Scope) -> Source:
     match reference:
-        case LoopInput() | LoopItem() | PassNumber():
+        case LoopInput() | LoopItem() | PassNumber() | Previous():
             return Source(reference, loop_id=scope.loop_id)
         case Var():
             return Source(reference, function_name=scope.function_name)
@@ -181,8 +181,12 @@ def _iterate_loop_sources(
     yield carry, (build_source(carried, scope),)
     checks: tuple[FinishCheck, ...] = loop.finish_checks if isinstance(loop, LoopStep) else ()
     for index, check in enumerate(checks):
-        for key, value in (("condition", check.condition), ("value", check.value)):
-            slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, key, index))
+        parts = (
+            (FinishCheckField.CONDITION, check.condition),
+            (FinishCheckField.VALUE, check.value),
+        )
+        for part, value in parts:
+            slot = OwnedSlot(loop.step_id, NodeSlot(SlotField.TEST, part, index))
             yield slot, build_value_sources(value, scope)
 
 

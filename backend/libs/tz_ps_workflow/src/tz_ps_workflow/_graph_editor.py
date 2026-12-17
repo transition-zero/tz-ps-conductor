@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass, field, replace
-from typing import TypeAlias, assert_never, cast
+from typing import TypeAlias, cast
 
 from tz_ps_workflow._bridges import (
     Bridge,
@@ -24,6 +24,7 @@ from tz_ps_workflow._bridges import (
     iterate_restored_readers,
 )
 from tz_ps_workflow._edit_operations import (
+    AddFinishCheck,
     AddNode,
     After,
     Before,
@@ -31,6 +32,7 @@ from tz_ps_workflow._edit_operations import (
     DuplicateNode,
     EditOperation,
     End,
+    FinishCheckId,
     FrameBlock,
     MoveNode,
     NodeSlot,
@@ -41,6 +43,11 @@ from tz_ps_workflow._edit_operations import (
     Start,
     UpdateNode,
 )
+from tz_ps_workflow._finish_check_edits import (
+    FinishCheckEditor,
+    MovedFinishCheck,
+    NewFinishCheck,
+)
 from tz_ps_workflow._graph import LoopStep, Step, WorkflowGraph, iterate_graph_steps, iterate_steps
 from tz_ps_workflow._graph_blocks import (
     Items,
@@ -48,6 +55,7 @@ from tz_ps_workflow._graph_blocks import (
     build_graph_with_block,
     find_block_loop,
     find_input_above,
+    find_step_index_from,
     get_block_function,
     get_place,
     get_position_place,
@@ -131,7 +139,7 @@ class EditNotes:
 
     pins: dict[NodeRead, Pin] = field(default_factory=dict)
     bridges: dict[Reader, Bridge] = field(default_factory=dict)
-    given_ids: list[str] = field(default_factory=list)
+    given: list[str | NewFinishCheck] = field(default_factory=list)
 
     def record_rename(self, old_id: str, new_id: str, originals: Iterable[str]) -> None:
         names = {old_id: new_id}
@@ -157,7 +165,9 @@ class EditNotes:
             for pin in self.pins.values()
         ]
         self.pins = {(pin.step_id, pin.slot): pin for pin in renamed}
-        self.given_ids = [names.get(given, given) for given in self.given_ids]
+        self.given = [
+            names.get(given, given) if isinstance(given, str) else given for given in self.given
+        ]
 
     def discard_pins(self, reads: Iterable[NodeRead]) -> None:
         for read in reads:
@@ -172,6 +182,7 @@ class GraphEditor:
     def __init__(self, graph: WorkflowGraph) -> None:
         self.graph = graph
         self.notes = EditNotes()
+        self._checks = FinishCheckEditor(graph)
         self._original = graph
         self._original_ids = frozenset(step.step_id for step in iterate_graph_steps(graph))
 
@@ -208,10 +219,31 @@ class GraphEditor:
             case RemoveNode():
                 self._remove(operation.step_id)
             case _:
-                assert_never(operation)
+                new = NewFinishCheck()
+                self.graph = self._checks.build_graph(self.graph, operation, new)
+                if isinstance(operation, AddFinishCheck):
+                    self.notes.given.append(new)
         self._clear_restored_bridges(
             {reader for reader, bridge in self.notes.bridges.items() if bridge.flow is None}
         )
+
+    def list_given_ids(self) -> list[str | FinishCheckId]:
+        """The id of each node and each test that an operation put in and a later one left."""
+        step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
+        ids = (
+            self._checks.find_id(given, step_ids)
+            if isinstance(given, NewFinishCheck)
+            else (given if given in step_ids else None)
+            for given in self.notes.given
+        )
+        return [given for given in ids if given is not None]
+
+    def list_moved_checks(self) -> list[MovedFinishCheck]:
+        return self._checks.list_moved({step.step_id for step in iterate_graph_steps(self.graph)})
+
+    def list_unchanged_checks(self) -> list[FinishCheckId]:
+        step_ids = {step.step_id for step in iterate_graph_steps(self.graph)}
+        return self._checks.list_unchanged(step_ids)
 
     def set_bridged_inputs(self) -> None:
         """Called once the last operation is applied. Writes out what each bridge gives, and
@@ -255,7 +287,10 @@ class GraphEditor:
         self.notes.added |= held
         self.notes.named |= held
         self.notes.arrived.add(step.step_id)
-        self.notes.given_ids.append(step.step_id)
+        self.notes.given.append(step.step_id)
+        for loop in iterate_steps((step,)):
+            if isinstance(loop, LoopStep):
+                self.notes.given.extend(self._checks.record_loop(loop))
 
     def _validate_free_ids(self, step: Step) -> None:
         taken = {held.step_id for held in iterate_graph_steps(self.graph)}
@@ -281,6 +316,9 @@ class GraphEditor:
             self._set_pins_below(step, place)
         else:
             self._set_bridges_to(step.step_id, place)
+        self._set_at(step, place)
+
+    def _set_at(self, step: Step, place: Place) -> None:
         items = read_blocks(self.graph)[place.block]
         self._set_items(place, (*items[: place.index], step, *items[place.index :]))
 
@@ -385,6 +423,7 @@ class GraphEditor:
         self._validate_free_id(new_id, {step.step_id for step in iterate_graph_steps(self.graph)})
         self.graph = build_renamed_graph(self.graph, {old_id: new_id})
         self.notes.record_rename(old_id, new_id, self._original_ids)
+        self._checks.record_rename(old_id, new_id)
 
     def _update_place(self, operation: MoveNode) -> None:
         step = get_step(self.graph, operation.step_id)
@@ -396,8 +435,13 @@ class GraphEditor:
             )
         place = get_place(self.graph, operation.step_id)
         self.notes.named |= moved
-        before, taken = self.graph, self._find_flow_to_hand_on(step, place)
-        own_reads = self._list_reads_from_above(step.step_id)
+        before = self.graph
+        taken = self._find_flow_to_hand_on(step, place)
+        own_reads = [
+            reader
+            for reader in self._list_reads_from_above(step.step_id)
+            if not self._is_strayed(reader)
+        ]
         handed = self._read_bridge_sources(moved)
         self._set_items(place, self._list_items_without(place))
         target = get_position_place(self.graph, operation.position)
@@ -405,13 +449,27 @@ class GraphEditor:
             self.graph = before
             if operation.readers is Readers.FOLLOW:
                 self._set_bridges_to(step.step_id, replace(place, index=place.index + 1))
+            self._clear_strayed_flows(handed)
+            self.notes.discard_bridges(own_reads)
+        elif _has_same_neighbours(read_blocks(self.graph)[place.block], place, target):
+            # Only tests lie between the two places, so the node keeps its place in the chain
+            # and every bridge stays as it is.
+            self._set_at(step, target)
         else:
             self.notes.left.add(step.step_id)
             self._set_bridges_below(step.step_id, taken, place)
             self._add_at(step, target, operation.readers)
             self.notes.arrived.add(step.step_id)
-        self._clear_strayed_flows(handed)
-        self.notes.discard_bridges(own_reads)
+            self._clear_strayed_flows(handed)
+            self.notes.discard_bridges(own_reads)
+
+    def _is_strayed(self, reader: Reader) -> bool:
+        bridge = self.notes.bridges.get(reader)
+        return (
+            bridge is not None
+            and bridge.flow is None
+            and get_owner_id(reader) in self.notes.strayed
+        )
 
     def _add_copy(self, operation: DuplicateNode) -> None:
         original = get_step(self.graph, operation.step_id)
@@ -603,6 +661,15 @@ def _build_graph_with_step(graph: WorkflowGraph, step_id: str, step: Step) -> Wo
     items = read_blocks(graph)[place.block]
     return build_graph_with_block(
         graph, place.block, (*items[: place.index], step, *items[place.index + 1 :])
+    )
+
+
+def _has_same_neighbours(items: Items, place: Place, target: Place) -> bool:
+    """Whether a node put at either place of these items has the same steps beside it, as where
+    only a finished-when test stands between the two."""
+    is_in_block = target.block == place.block
+    return is_in_block and find_step_index_from(items, place.index) == find_step_index_from(
+        items, target.index
     )
 
 

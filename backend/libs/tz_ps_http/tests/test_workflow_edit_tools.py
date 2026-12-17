@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 import importlib
+import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from mcp.types import CallToolResult, TextContent
+from pydantic import JsonValue
 from tz_ps_testing.fixtures import InstallStepPackage
-from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+from tz_ps_testing.workflow_runs import WIND_MW, build_raise_gas_workflow
 from tz_ps_testing.workflow_steps import (
     Fuel,
     Stage,
     get_stage,
+    list_stages,
     read_objective,
     remove_components,
     set_carrier,
@@ -26,13 +29,14 @@ from tz_ps_workflow import (
     LoopInput,
     Output,
     PassNumber,
+    Previous,
     ProjectWorkflows,
     StoredWorkflow,
     Var,
     Workflow,
 )
-from tz_ps_workflow.graph import Comparison, ConditionStep, iterate_graph_steps
-from tz_ps_workflow.steps import Add, OnInfeasible, list_years, load, save, solve
+from tz_ps_workflow.graph import Comparison, ConditionStep, LoopStep, iterate_graph_steps
+from tz_ps_workflow.steps import Add, OnInfeasible, calculate, list_years, load, save, solve
 
 from tz_ps_conductor import Network, Project
 
@@ -840,6 +844,489 @@ def test_an_edit_whose_form_is_over_the_cap_still_answers_what_it_did(
     assert answer["version_number"] == 2
 
 
+def _build_loop_node(**fields: Any) -> dict[str, Any]:
+    return {
+        "kind": "loop_until",
+        "max_passes": 3,
+        "on_limit": "stop",
+        "body": [
+            {"kind": "step", "step": "workflow.solve", "id": "try"},
+            _build_test_node(value=_build_read("try", "network")),
+            _build_cost_node(input={"$loop_input": {}}),
+        ],
+        **fields,
+    }
+
+
+def _build_test_node(**fields: Any) -> dict[str, Any]:
+    return {
+        "kind": "finished_when",
+        "condition": {"$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": 2}},
+        "value": _build_read("solve", "network"),
+        **fields,
+    }
+
+
+def _get_body(answer: dict[str, Any], loop_id: str = "raise-loop") -> list[dict[str, Any]]:
+    body: list[dict[str, Any]] = _get_node(answer["form"]["steps"], loop_id)["body"]
+    return body
+
+
+def test_an_added_frame_brings_its_body_and_every_node_in_it_gets_an_id(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_branches(with_otherwise=True))
+    frame = {
+        "kind": "condition",
+        "condition": {"$var": "is_gas"},
+        "then": [_build_cost_node(), _build_loop_node()],
+        "otherwise": [_build_cost_node(id="set-marginal-cost-2")],
+    }
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, {"op": "add_node", "node": frame, "position": {"before": "save"}})
+    )
+
+    # Assert
+    assert answer["ids"] == ["branch"]
+    branch = _get_node(answer["form"]["steps"], "branch")
+    assert _list_ids(branch["then"]) == ["set-marginal-cost", "loop"]
+    assert _list_ids(branch["otherwise"]) == ["set-marginal-cost-2"]
+    solve, test, cost = _get_node(branch["then"], "loop")["body"]
+    assert (solve["id"], cost["id"]) == ("try", "set-marginal-cost-3")
+    assert test["value"] == _build_read("try", "network")
+    assert "input" not in branch["then"][0] and "input" not in solve
+    assert [(read["node"], read["now"]) for read in answer["rewired"]] == [
+        ("save", _build_read("branch"))
+    ]
+
+
+def test_an_added_for_each_starts_from_what_stands_above_it(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_years())
+    frame = {
+        "kind": "for_each",
+        "items": _build_read("years-of-base"),
+        "body": [_build_cost_node()],
+    }
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, {"op": "add_node", "node": frame, "position": {"before": "save"}})
+    )
+
+    # Assert
+    each = _get_node(answer["form"]["steps"], "each")
+    assert "start" not in each
+    assert _list_ids(each["body"]) == ["set-marginal-cost"]
+    assert answer["rewired"] == [
+        {
+            "node": "save",
+            "read": "input",
+            "was": _build_read("years"),
+            "now": _build_read("each"),
+        }
+    ]
+
+
+def test_a_refusal_inside_an_added_frame_names_the_node_that_holds_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    dear = _build_cost_node(keywords={"generator": "gas", "cost_per_mwh": "dear"})
+
+    # Act
+    result = _edit(
+        call_tool,
+        stored,
+        {
+            "op": "add_node",
+            "node": {"kind": "condition", "condition": True, "then": [dear], "otherwise": []},
+            "position": {"before": "save"},
+        },
+    )
+
+    # Assert
+    assert "at step 'set-marginal-cost', parameter 'cost_per_mwh': " in _read_refusal(result)
+
+
+def test_set_writes_the_condition_of_an_if(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_branches(with_otherwise=True))
+    condition = {"$not": {"$var": "is_gas"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool, stored, {"op": "update_node", "id": "pick", "set": {"condition": condition}}
+        )
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "pick")["condition"] == condition
+
+
+def test_set_writes_the_start_and_the_items_of_a_for_each(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_years())
+    from_load = {"input": _build_read("load")}
+    scale = _build_cost_node(id="scale", **from_load)
+    again = {"kind": "step", "step": "workflow.list_years", "id": "again", **from_load}
+    above = {"op": "add_node", "position": {"before": "years"}}
+    fields = {"start": _build_read("scale"), "items": _build_read("again")}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {**above, "node": scale},
+            {**above, "node": again},
+            {"op": "update_node", "id": "years", "set": fields},
+        )
+    )
+
+    # Assert
+    years = _get_node(answer["form"]["steps"], "years")
+    assert {name: years[name] for name in fields} == fields
+    assert {(read["node"], read["read"]) for read in answer["rewired"]} == {
+        ("years", "start"),
+        ("years", "items"),
+    }
+
+
+def test_set_writes_the_limit_of_a_loop_until_and_what_it_does_there(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    limit = {"max_passes": 4, "on_limit": "continue"}
+    read_the_result = {"input": _build_read("raise-loop", "value")}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "update_node", "id": "raise-loop", "set": limit},
+            {"op": "update_node", "id": "save", "set": read_the_result},
+        )
+    )
+
+    # Assert
+    loop = _get_node(answer["form"]["steps"], "raise-loop")
+    assert {name: loop[name] for name in limit} == limit
+
+
+@pytest.mark.parametrize(
+    "update", [{"set": {"start": None}}, {"clear": [{"field": "start"}]}], ids=["null", "clear"]
+)
+def test_a_for_each_with_its_start_cleared_starts_from_what_stands_above_it(
+    call_tool: CallTool, update: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_years())
+    move = {"op": "move_node", "id": "years-of-base", "position": {"after": "load"}}
+    scale = _build_cost_node(id="scale", input=_build_read("load"))
+    add = {"op": "add_node", "node": scale, "position": {"before": "years"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            move,
+            add,
+            {"op": "update_node", "id": "years", **update},
+        )
+    )
+
+    # Assert
+    assert "start" not in _get_node(answer["form"]["steps"], "years")
+    assert {
+        "node": "years",
+        "read": "start",
+        "was": _build_read("load"),
+        "now": _build_read("scale"),
+    } in answer["rewired"]
+
+
+def test_a_finished_when_test_is_updated_by_its_loop_and_index(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    condition = _build_test_node()["condition"]
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "set": {"condition": condition},
+            },
+        )
+    )
+
+    # Assert
+    _, test, _ = _get_body(answer)
+    assert test == _build_test_node(condition=condition)
+    assert answer["rewired"] == [
+        {
+            "node": "raise-loop",
+            "read": {"test": 0, "field": "condition"},
+            "was": _build_read("solve", "is_feasible"),
+            "now": {"$pass_number": {}},
+        }
+    ]
+
+
+def test_a_finished_when_test_moves_among_the_steps_of_its_loop(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {
+                "op": "move_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "position": {"after": "raise"},
+            },
+        )
+    )
+
+    # Assert
+    assert [node.get("id", node["kind"]) for node in _get_body(answer)] == [
+        "solve",
+        "raise",
+        "finished_when",
+    ]
+    assert answer["rewired"] == []
+
+
+def test_an_added_test_is_named_by_its_index_and_answered_as_the_form_stands(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    later = _build_test_node(value=_build_read("raise"))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "add_node", "node": later, "position": {"after": "raise"}},
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 1},
+                "set": {"value": {"$loop_input": {}}},
+            },
+            {"op": "remove_node", "test": {"loop": "raise-loop", "index": 0}},
+            {"op": "update_node", "id": "raise-loop", "new_id": "top-up-loop"},
+        )
+    )
+
+    # Assert
+    body = _get_body(answer, "top-up-loop")
+    assert [node.get("id", node["kind"]) for node in body] == ["solve", "raise", "finished_when"]
+    assert body[2] == _build_test_node(value={"$loop_input": {}})
+    assert answer["ids"] == [{"loop": "top-up-loop", "index": 0}]
+
+
+def test_a_test_moves_to_a_loop_that_the_edit_added(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    frame = _build_loop_node(
+        body=[_build_cost_node(id="cut"), _build_test_node(value=_build_read("cut"))]
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "add_node", "node": frame, "position": {"before": "save"}},
+            {
+                "op": "add_node",
+                "node": _build_test_node(value={"$loop_input": {}}),
+                "position": {"start": {"frame": "raise-loop", "branch": "body"}},
+            },
+            {"op": "remove_node", "test": {"loop": "loop", "index": 0}},
+            {
+                "op": "move_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "position": {"before": "cut"},
+            },
+        )
+    )
+
+    # Assert
+    assert _get_body(answer, "loop")[0] == _build_test_node(value={"$loop_input": {}})
+    assert answer["ids"] == ["loop", {"loop": "loop", "index": 0}]
+
+
+@pytest.mark.parametrize(
+    ("operation", "message"),
+    [
+        pytest.param(
+            {"op": "remove_node", "test": {"loop": "years", "index": 0}},
+            "the node 'years' is a for each, and only a loop until holds finished-when tests",
+            id="for-each",
+        ),
+        pytest.param(
+            {
+                "op": "add_node",
+                "node": _build_test_node(),
+                "position": {"after": "raise-gas"},
+            },
+            "a finished-when test stands in the body of a loop until, and this position is in "
+            "the body of the for each 'years'",
+            id="position-in-a-for-each",
+        ),
+        pytest.param(
+            {"op": "add_node", "node": _build_test_node()},
+            "a finished-when test stands in the body of a loop until, and this position is in "
+            "no loop",
+            id="no-position",
+        ),
+    ],
+)
+def test_a_finished_when_test_outside_a_loop_until_is_refused(
+    call_tool: CallTool, operation: dict[str, Any], message: str
+) -> None:
+    # Arrange
+    stored = _store(_build_years())
+
+    # Act
+    result = _edit(call_tool, stored, operation)
+
+    # Assert
+    assert _read_refusal(result).startswith(message)
+
+
+@pytest.mark.parametrize(
+    ("operations", "message"),
+    [
+        pytest.param(
+            [{"op": "remove_node", "test": {"loop": "raise-loop", "index": 1}}],
+            "the loop until 'raise-loop' has no test 1; it holds 1, and their indexes start at 0",
+            id="no-such-index",
+        ),
+        pytest.param(
+            [{"op": "remove_node", "test": {"loop": "raise-loop", "index": 0}}],
+            "the workflow would be refused at step 'raise-loop': ",
+            id="the-only-test",
+        ),
+        pytest.param(
+            [
+                {"op": "update_node", "id": "raise", "clear": [{"field": "input"}]},
+                {"op": "remove_node", "id": "solve"},
+            ],
+            "the node 'raise-loop' reads 'solve.is_feasible' by name as the condition of its "
+            "test 0, and this edit removes 'solve'; update test 0 of 'raise-loop'",
+            id="reads-a-removed-node",
+        ),
+    ],
+)
+def test_an_operation_that_leaves_a_loop_without_a_sound_test_is_refused(
+    call_tool: CallTool, operations: list[dict[str, Any]], message: str
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+
+    # Act
+    result = _edit(call_tool, stored, *operations)
+
+    # Assert
+    assert _read_refusal(result).startswith(message)
+
+
+def test_a_removed_body_step_takes_its_test_s_reads_when_the_edit_updates_the_test(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "solve"},
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "set": {
+                    "condition": _build_test_node()["condition"],
+                    "value": {"$loop_input": {}},
+                },
+            },
+        )
+    )
+
+    # Assert
+    assert _get_body(answer)[0] == _build_test_node(value={"$loop_input": {}})
+
+
+def test_an_added_node_that_a_later_operation_removes_is_not_in_the_ids(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    add = {"op": "add_node", "position": {"before": "save"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {**add, "node": _build_cost_node(id="aside")},
+            {**add, "node": _build_cost_node(id="kept")},
+            {"op": "remove_node", "id": "aside"},
+        )
+    )
+
+    # Assert
+    assert answer["ids"] == ["kept"]
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param(
+            {"op": "remove_node", "id": "raise", "test": {"loop": "raise-loop", "index": 0}},
+            id="a-node-and-a-test",
+        ),
+        pytest.param(
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "clear": [{"field": "condition"}],
+            },
+            id="clears-a-test",
+        ),
+        pytest.param({"op": "remove_node"}, id="names-nothing"),
+    ],
+)
+def test_an_operation_that_names_neither_one_node_nor_one_test_is_refused(
+    call_tool: CallTool, operation: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+
+    # Act
+    result = _edit(call_tool, stored, operation)
+
+    # Assert
+    assert "validation error" in _read_refusal(result)
+
+
 def _build_aside(*, reader: str = "save") -> Workflow:
     """``cut`` names ``load`` as its input, past ``aside``, and what ``reader`` says reads
     ``cut`` by position."""
@@ -1313,8 +1800,27 @@ def test_a_refused_read_names_a_remedy_that_the_edit_then_takes(
     _read_answer(taken)
 
 
-def test_a_test_that_reads_a_removed_node_is_refused_until_the_edit_removes_its_loop(
-    call_tool: CallTool,
+@pytest.mark.parametrize(
+    "remedy",
+    [
+        pytest.param({"op": "remove_node", "id": "raise-loop"}, id="remove-the-loop"),
+        pytest.param(
+            {
+                "op": "update_node",
+                "test": {"loop": "raise-loop", "index": 0},
+                "set": {
+                    "condition": {
+                        "$compare": {"left": {"$pass_number": {}}, "operator": ">=", "right": 2}
+                    },
+                    "value": {"$loop_input": {}},
+                },
+            },
+            id="update-the-test",
+        ),
+    ],
+)
+def test_a_test_that_reads_a_removed_node_is_refused_until_the_edit_acts_on_it(
+    call_tool: CallTool, remedy: dict[str, Any]
 ) -> None:
     # Arrange
     stored = _store(_build_aside(reader="raise-loop"))
@@ -1326,10 +1832,10 @@ def test_a_test_that_reads_a_removed_node_is_refused_until_the_edit_removes_its_
     # Assert
     assert _read_refusal(refused) == (
         "the node 'raise-loop' reads 'solve.is_feasible' by name as the condition of its test 0, "
-        "and this edit removes 'solve'; leave 'solve' in place, or remove 'raise-loop' too, in "
-        "the same edit; nothing was saved"
+        "and this edit removes 'solve'; update test 0 of 'raise-loop' to read another node, or "
+        "remove 'raise-loop' too, in the same edit; nothing was saved"
     )
-    assert not _edit(call_tool, stored, remove, {"op": "remove_node", "id": "raise-loop"}).is_error
+    assert not _edit(call_tool, stored, remove, remedy).is_error
 
 
 @pytest.mark.parametrize("update", [{}, {"new_id": "top-up-loop"}], ids=["nothing", "a-new-id"])
@@ -2401,6 +2907,1017 @@ def test_readers_keep_is_refused_where_the_node_below_cannot_hold_a_plain_value(
     )
 
 
+@pytest.mark.parametrize(
+    "operation",
+    [
+        pytest.param({"id": "raise"}, id="missing"),
+        pytest.param({"op": "delete_node", "id": "raise"}, id="unknown"),
+        pytest.param({"op": ["remove_node"], "id": "raise"}, id="not-a-name"),
+        pytest.param(
+            {"op": "remove_node:test", "test": {"loop": "raise-loop", "index": 0}}, id="a-tag"
+        ),
+    ],
+)
+def test_an_operation_with_no_op_of_the_five_is_refused_naming_them(
+    call_tool: CallTool, operation: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+
+    # Act
+    result = _edit(call_tool, stored, operation)
+
+    # Assert
+    refusal = _read_refusal(result)
+    assert (
+        "'op' is one of 'add_node', 'update_node', 'move_node', 'duplicate_node' and 'remove_node'"
+    ) in refusal
+    assert "tag" not in refusal.partition("[type=")[0]
+
+
+def _build_stages() -> Workflow:
+    """``stage`` gives a member of an enum, and each pass of ``settle`` carries one."""
+    body = (
+        LoopBody()
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("tag", get_stage, generator="gas")
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("settle", max_passes=3, body=body)
+        .add_step("save", save, Output("load"), as_new_version_of=Var("base"))
+    )
+
+
+def _build_empty_if(**fields: Any) -> dict[str, Any]:
+    condition = {"$var": "is_gas"}
+    return {"kind": "condition", "condition": condition, "then": [], "otherwise": [], **fields}
+
+
+def _build_is_final(read: dict[str, Any]) -> dict[str, Any]:
+    return {"$compare": {"left": read, "operator": "==", "right": "final"}}
+
+
+@pytest.mark.parametrize(
+    "position",
+    [
+        pytest.param({"after": "stage"}, id="after-a-step"),
+        pytest.param({"start": {"frame": "settle", "branch": "body"}}, id="start-of-a-loop"),
+        pytest.param({"after": "settle"}, id="after-a-loop"),
+    ],
+)
+def test_an_added_frame_knows_the_type_of_what_flows_into_it(
+    call_tool: CallTool, position: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_stages())
+    later = _build_empty_if(id="is-final", condition=_build_is_final(_build_read("choose")))
+    frame = _build_empty_if(id="outer", then=[_build_empty_if(id="choose"), later])
+
+    # Act
+    result = _edit(call_tool, stored, {"op": "add_node", "node": frame, "position": position})
+
+    # Assert
+    assert "outer" in _read_answer(result)["ids"]
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.FINAL
+
+
+_SETTLE_TEST = {"loop": "settle", "index": 0}
+
+
+@pytest.mark.parametrize(
+    "operations",
+    [
+        pytest.param(
+            [{"op": "update_node", "test": _SETTLE_TEST, "set": {"value": "final"}}], id="update"
+        ),
+        pytest.param(
+            [
+                {"op": "remove_node", "test": _SETTLE_TEST},
+                {
+                    "op": "add_node",
+                    "node": _build_test_node(value="final"),
+                    "position": {"after": "tag"},
+                },
+            ],
+            id="add",
+        ),
+        pytest.param(
+            [
+                {"op": "remove_node", "id": "settle"},
+                {
+                    "op": "add_node",
+                    "node": _build_loop_node(
+                        id="settle-again",
+                        body=[
+                            {
+                                "kind": "step",
+                                "step": "workflow.load",
+                                "id": "load-again",
+                                "input": {"$var": "base"},
+                            },
+                            {
+                                "kind": "step",
+                                "step": "testing.get_stage",
+                                "id": "tag-again",
+                                "keywords": {"generator": "gas"},
+                            },
+                            _build_test_node(value="final"),
+                        ],
+                    ),
+                    "position": {"after": "stage"},
+                },
+            ],
+            id="add-with-its-loop",
+        ),
+    ],
+)
+def test_the_value_of_a_test_is_read_by_the_type_that_its_loop_carries(
+    call_tool: CallTool, operations: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    stored = _store(_build_stages())
+
+    # Act
+    result = _edit(call_tool, stored, *operations)
+
+    # Assert
+    _read_answer(result)
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [loop] = [step for step in graph.steps if isinstance(step, LoopStep)]
+    assert [check.value for check in loop.finish_checks] == [Stage.FINAL]
+
+
+@pytest.mark.parametrize("count", [0, 2])
+def test_an_added_loop_holds_one_test_by_the_end_of_the_edit(
+    call_tool: CallTool, count: int
+) -> None:
+    # Arrange
+    stored = _store(_build_costs())
+    test = _build_test_node(value={"$loop_input": {}})
+    body = [_build_cost_node(id="cut"), *([test] * count)]
+    add = {
+        "op": "add_node",
+        "node": _build_loop_node(id="top-up", body=body),
+        "position": {"before": "save"},
+    }
+    settle = (
+        {"op": "remove_node", "test": {"loop": "top-up", "index": 0}}
+        if count
+        else {"op": "add_node", "node": test, "position": {"after": "cut"}}
+    )
+
+    # Act
+    refused = _edit(call_tool, stored, add)
+
+    # Assert
+    assert _read_refusal(refused).startswith("the workflow would be refused at step 'top-up': ")
+    answer = _read_answer(_edit(call_tool, stored, add, settle))
+    assert [node["kind"] for node in _get_body(answer, "top-up")] == ["step", "finished_when"]
+
+
+def test_a_test_is_replaced_by_removing_the_old_one_and_adding_the_new_one_above_it(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    new = _build_test_node(value={"$loop_input": {}})
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "test": {"loop": "raise-loop", "index": 0}},
+            {"op": "add_node", "node": new, "position": {"before": "solve"}},
+        )
+    )
+
+    # Assert
+    assert [node for node in _get_body(answer) if node["kind"] == "finished_when"] == [new]
+    assert answer["ids"] == [{"loop": "raise-loop", "index": 0}]
+    assert {str(read["read"]) for read in answer["rewired"]} == {
+        str({"test": 0, "field": "condition"}),
+        str({"test": 0, "field": "value"}),
+    }
+
+
+def test_a_finished_when_test_refused_at_its_position_names_one_that_the_edit_takes(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    remove = {"op": "remove_node", "test": {"loop": "raise-loop", "index": 0}}
+    add = {"op": "add_node", "node": _build_test_node(value={"$loop_input": {}})}
+
+    # Act
+    refusal = _read_refusal(_edit(call_tool, stored, remove, add))
+
+    # Assert
+    [named] = re.findall(r"name a step of the body, or (\{.*\})", refusal)
+    position = json.loads(named.replace("<loop id>", "raise-loop"))
+    _read_answer(_edit(call_tool, stored, remove, {**add, "position": position}))
+
+
+@pytest.mark.parametrize("is_moved", [True, False])
+def test_a_test_that_left_the_loop_it_was_added_with_is_in_the_ids(
+    call_tool: CallTool, is_moved: bool
+) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    body = [_build_cost_node(id="cut"), _build_test_node(value={"$loop_input": {}})]
+    frame = _build_loop_node(id="top-up", body=body)
+    move: list[dict[str, Any]] = [
+        {"op": "remove_node", "test": {"loop": "raise-loop", "index": 0}},
+        {
+            "op": "move_node",
+            "test": {"loop": "top-up-2", "index": 0},
+            "position": {"after": "solve"},
+        },
+        {"op": "remove_node", "id": "top-up-2"},
+    ]
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "add_node", "node": frame, "position": {"before": "save"}},
+            {"op": "update_node", "id": "top-up", "new_id": "top-up-2"},
+            *(move if is_moved else []),
+        )
+    )
+
+    # Assert
+    assert answer["ids"] == ([{"loop": "raise-loop", "index": 0}] if is_moved else ["top-up-2"])
+
+
+def test_an_input_named_inside_an_added_frame_stays_named_until_the_edit_ends(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_branches(with_otherwise=True))
+    then = [
+        _build_cost_node(id="first"),
+        _build_cost_node(id="second", input=_build_read("first")),
+        _build_cost_node(id="third"),
+    ]
+    add = {"op": "add_node", "node": _build_empty_if(id="choose", then=then)}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {**add, "position": {"before": "save"}},
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="between"),
+                "position": {"after": "first"},
+            },
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="later"),
+                "position": {"after": "second"},
+            },
+        )
+    )
+
+    # Assert
+    branch = _get_node(answer["form"]["steps"], "choose")["then"]
+    assert _get_node(branch, "second")["input"] == _build_read("first")
+    assert "input" not in _get_node(branch, "third")
+
+
+def _list_loop_tests(name: str) -> list[Any]:
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [loop] = [step for step in iterate_graph_steps(graph) if step.step_id == name]
+    assert isinstance(loop, LoopStep)
+    return list(loop.finish_checks)
+
+
+@pytest.mark.parametrize("is_added", [True, False], ids=["add", "update"])
+def test_a_whole_number_set_as_a_stop_value_stays_an_integer(
+    call_tool: CallTool, is_added: bool
+) -> None:
+    # Arrange
+    body = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("number", calculate, expression=WIND_MW)
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+    position = {"start": {"frame": "settle", "branch": "body"}}
+    operations: list[dict[str, Any]] = (
+        [
+            {"op": "remove_node", "test": _SETTLE_TEST},
+            {"op": "add_node", "node": _build_test_node(value=1), "position": position},
+        ]
+        if is_added
+        else [{"op": "update_node", "test": _SETTLE_TEST, "set": {"value": 1}}]
+    )
+
+    # Act
+    _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    [test] = _list_loop_tests("settle")
+    assert (type(test.value), test.value) == (int, 1)
+
+
+def _build_stage_passes() -> Workflow:
+    """Each pass of ``outer`` carries a ``Stage``, and ``stages`` lists more of them."""
+    outer = (
+        LoopBody()
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_step("tag", get_stage, Output("again"), generator="gas")
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("outer", max_passes=3, body=outer)
+    )
+
+
+def _build_final_passes(start: dict[str, Any], *, value: JsonValue = "final") -> dict[str, Any]:
+    """A for each that names its start, around a loop until and an If that read their loops."""
+    settle = _build_loop_node(
+        id="settle",
+        body=[_build_test_node(condition=_build_is_final({"$loop_input": {}}), value=value)],
+    )
+    is_final = _build_empty_if(id="is-final", condition=_build_is_final({"$loop_item": {}}))
+    return {
+        "kind": "for_each",
+        "id": "stage-passes",
+        "start": start,
+        "items": _build_read("stages"),
+        "body": [settle, is_final],
+    }
+
+
+@pytest.mark.parametrize("start", [{"$loop_input": {}}, _build_read("tag")], ids=["loop", "step"])
+def test_an_added_frame_reads_its_values_by_the_types_of_the_loops_around_them(
+    call_tool: CallTool, start: dict[str, Any]
+) -> None:
+    # Arrange
+    stored = _store(_build_stage_passes())
+    add = {"op": "add_node", "node": _build_final_passes(start), "position": {"after": "tag"}}
+
+    # Act
+    _read_answer(_edit(call_tool, stored, add))
+
+    # Assert
+    [test] = _list_loop_tests("settle")
+    assert (test.condition.right, test.value) == (Stage.FINAL, Stage.FINAL)
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.FINAL
+
+
+def test_an_update_inside_a_loop_reads_its_values_by_the_types_of_that_loop(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_stage_passes())
+    passes = _build_final_passes({"$loop_input": {}}, value={"$loop_input": {}})
+    is_draft = {"$compare": {"left": {"$loop_item": {}}, "operator": "==", "right": "draft"}}
+
+    # Act
+    _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "add_node", "node": passes, "position": {"after": "tag"}},
+            {
+                "op": "update_node",
+                "test": _SETTLE_TEST,
+                "set": {
+                    "condition": {"$not": _build_is_final({"$loop_input": {}})},
+                    "value": "draft",
+                },
+            },
+            {"op": "update_node", "id": "is-final", "set": {"condition": is_draft}},
+        )
+    )
+
+    # Assert
+    [test] = _list_loop_tests("settle")
+    assert (test.condition.condition.right, test.value) == (Stage.FINAL, Stage.DRAFT)
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.DRAFT
+
+
+def test_a_value_inside_a_loop_is_read_by_the_type_that_a_removed_node_left_to_the_loop(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stages = Output("stages")
+    bodies = [
+        LoopBody()
+        .add_step(f"{name}-load", load, Var("base"))
+        .add_step(f"{name}-tag", get_stage, generator="gas")
+        for name in ("first", "second")
+    ]
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_step("stages", list_stages, Output("load"))
+        .add_for_each("first-passes", items=stages, body=bodies[0], start=Output("stage"))
+        .add_for_each("stage-passes", items=stages, body=bodies[1])
+    )
+    node = _build_empty_if(id="is-final", condition=_build_is_final({"$loop_input": {}}))
+    position = {"start": {"frame": "stage-passes", "branch": "body"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {"op": "remove_node", "id": "first-passes"},
+            {"op": "add_node", "node": node, "position": position},
+        )
+    )
+
+    # Assert
+    assert _get_node(answer["form"]["steps"], "stage-passes")["start"] == _build_read("stage")
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.FINAL
+
+
+@pytest.mark.parametrize(
+    ("operation", "kept"),
+    [
+        ({"op": "remove_node", "id": "trim"}, {"$loop_input": {}}),
+        (
+            {
+                "op": "add_node",
+                "node": _build_cost_node(id="aside"),
+                "position": {"after": "trim"},
+                "readers": "keep",
+            },
+            _build_read("trim"),
+        ),
+    ],
+    ids=["removed", "added"],
+)
+def test_a_node_below_a_test_keeps_its_read_when_the_node_above_the_test_changes(
+    call_tool: CallTool, operation: dict[str, Any], kept: dict[str, Any]
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("raise", set_marginal_cost, generator="gas", cost_per_mwh=3.0)
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, operation))
+
+    # Assert
+    [settle] = [node for node in answer["form"]["steps"] if node["id"] == "settle"]
+    assert _get_node(settle["body"], "raise")["input"] == kept
+    assert answer["pinned"] == [{"node": "raise", "read": "input", "to": kept}]
+
+
+def test_a_condition_is_read_by_the_loop_input_that_a_removed_loop_left_to_the_next(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    inner = [
+        LoopBody()
+        .add_step(f"{name}-load", load, Var("base"))
+        .add_step(f"{name}-tag", get_stage, generator="gas")
+        for name in ("first", "second")
+    ]
+    outer = (
+        LoopBody()
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("again", load, Var("base"))
+        .add_step("stages", list_stages)
+        .add_for_each("first-passes", items=Output("stages"), body=inner[0], start=LoopInput())
+        .add_for_each("second-passes", items=Output("stages"), body=inner[1])
+        .add_condition("is-final", Var("is_gas"), then=Branch(), otherwise=Branch())
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_variable("is_gas", bool, default=True)
+        .add_step("load", load, Var("base"))
+        .add_step("stage", get_stage, generator="gas")
+        .add_loop_until("settle", max_passes=3, body=outer)
+    )
+    condition = _build_is_final(_build_read("second-passes"))
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_removal("first-passes"),
+            {"op": "update_node", "id": "is-final", "set": {"condition": condition}},
+        )
+    )
+
+    # Assert
+    second = _get_node(_get_settle_body(answer), "second-passes")
+    assert second["start"] == {"$loop_input": {}}
+    graph = ProjectWorkflows.get(_PROJECT).open(_NAME).workflow._graph
+    [is_final] = [step for step in iterate_graph_steps(graph) if step.step_id == "is-final"]
+    assert isinstance(is_final, ConditionStep)
+    assert isinstance(is_final.condition, Comparison)
+    assert is_final.condition.right is Stage.FINAL
+
+
+def _build_loop_with_a_test_between() -> Workflow:
+    """``trim`` names the loop's input, past ``cut``, and ``raise`` reads it past the test."""
+    body = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("raise", set_marginal_cost, generator="gas", cost_per_mwh=3.0)
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+
+def _get_settle_body(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    [settle] = [node for node in answer["form"]["steps"] if node["id"] == "settle"]
+    return cast("list[dict[str, Any]]", settle["body"])
+
+
+@pytest.mark.parametrize("readers", ["follow", "keep"])
+def test_a_node_that_moves_past_a_test_alone_keeps_its_place_in_the_chain(
+    call_tool: CallTool, readers: str
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_with_a_test_between())
+    move = {**_build_move("trim", before="raise"), "readers": readers}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, move))
+
+    # Assert
+    body = _get_settle_body(answer)
+    assert [node["kind"] for node in body] == ["step", "finished_when", "step", "step"]
+    assert "input" not in _get_node(body, "raise")
+    assert (answer["rewired"], answer["pinned"]) == ([], [])
+
+
+def test_a_node_that_moved_past_a_test_still_hands_on_its_input_when_it_leaves(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_with_a_test_between())
+
+    # Act
+    answer = _read_answer(
+        _edit(call_tool, stored, _build_move("trim", before="raise"), _build_removal("trim"))
+    )
+
+    # Assert
+    loop_input: dict[str, Any] = {"$loop_input": {}}
+    assert _get_node(_get_settle_body(answer), "raise")["input"] == loop_input
+    assert answer["pinned"] == [{"node": "raise", "read": "input", "to": loop_input}]
+
+
+def _build_loop_of(*nodes: str) -> Workflow:
+    """The loop ``settle`` holds the nodes in order, with its test at ``"test"``. ``gone``
+    names the loop's input and ``x`` names ``w``; every other node reads by position."""
+    named: dict[str, list[object]] = {"gone": [LoopInput()], "x": [Output("w")]}
+    body = LoopBody()
+    for node in nodes:
+        if node == "test":
+            body = body.set_finished_when(PassNumber() >= 2, value=LoopInput())
+            continue
+        read = named.get(node, [])
+        body = body.add_step(node, set_marginal_cost, *read, generator="gas", cost_per_mwh=1.0)
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=body)
+    )
+
+
+@pytest.mark.parametrize(
+    ("nodes", "removed", "moved", "reader", "expected"),
+    [
+        pytest.param(
+            ["cut", "shift", "test", "gone", "below"],
+            "gone",
+            "shift",
+            "below",
+            {"$loop_input": {}},
+            id="the-bridge-below",
+        ),
+        pytest.param(
+            ["cut", "gone", "shift", "test", "below"],
+            "gone",
+            "shift",
+            "shift",
+            {"$loop_input": {}},
+            id="the-bridge-of-the-moved-node",
+        ),
+        pytest.param(
+            ["w", "v", "x", "a", "test", "b"],
+            "x",
+            "a",
+            "a",
+            _build_read("w"),
+            id="the-bridge-of-the-moved-node-to-a-node",
+        ),
+    ],
+)
+@pytest.mark.parametrize("readers", ["follow", "keep"])
+def test_a_node_that_moves_past_a_test_alone_leaves_what_a_removal_left(
+    call_tool: CallTool,
+    nodes: list[str],
+    removed: str,
+    moved: str,
+    reader: str,
+    expected: dict[str, Any],
+    readers: str,
+) -> None:
+    # Arrange
+    stored = _store(_build_loop_of(*nodes))
+    move = {**_build_move(moved, before=nodes[-1]), "readers": readers}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, _build_removal(removed), move))
+
+    # Assert
+    assert _get_node(_get_settle_body(answer), reader)["input"] == expected
+    assert {"node": reader, "read": "input", "to": expected} in answer["pinned"]
+
+
+def _build_two_loops() -> Workflow:
+    """Both loops stop with what their own pass received, at their own limit of passes."""
+    first = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
+    second = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 3, value=Output("cut"))
+    )
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("first", max_passes=3, body=first)
+        .add_loop_until("second", max_passes=3, body=second)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_moved_test(loop_id: str, to: str) -> dict[str, Any]:
+    position = {"start": {"frame": to, "branch": "body"}}
+    return {"op": "move_node", "test": {"loop": loop_id, "index": 0}, "position": position}
+
+
+def _build_added_test(loop_id: str) -> dict[str, Any]:
+    """The test that ``first`` holds."""
+    return {
+        "op": "add_node",
+        "node": _build_test_node(value={"$loop_input": {}}),
+        "position": {"start": {"frame": loop_id, "branch": "body"}},
+    }
+
+
+def _build_test_reads(node: str, was: str) -> list[dict[str, Any]]:
+    """What is reported of the test of ``first`` once ``node`` holds it."""
+    return [
+        {
+            "node": node,
+            "read": {"test": 0, "field": field},
+            "was": {marker: {}, "loop": was},
+            "now": {marker: {}, "loop": node},
+        }
+        for field, marker in (("condition", "$pass_number"), ("value", "$loop_input"))
+    ]
+
+
+_REMOVE_SECOND_TEST = {"op": "remove_node", "test": {"loop": "second", "index": 0}}
+
+
+@pytest.mark.parametrize(
+    ("operations", "expected"),
+    [
+        pytest.param(
+            [
+                {
+                    "op": "add_node",
+                    "node": _build_loop_node(id="new", body=[]),
+                    "position": {"after": "first"},
+                },
+                _build_moved_test("first", "new"),
+                _build_added_test("first"),
+            ],
+            _build_test_reads("new", "first"),
+            id="to-an-added-loop-and-replaced",
+        ),
+        pytest.param(
+            [
+                _REMOVE_SECOND_TEST,
+                _build_moved_test("first", "second"),
+                _build_added_test("first"),
+            ],
+            [
+                {
+                    "node": "second",
+                    "read": {"test": 0, "field": "value"},
+                    "was": _build_read("cut"),
+                    "now": {"$loop_input": {}, "loop": "second"},
+                },
+                *_build_test_reads("second", "first"),
+            ],
+            id="to-a-loop-that-stood",
+        ),
+        pytest.param(
+            [
+                {
+                    "op": "update_node",
+                    "test": {"loop": "second", "index": 0},
+                    "set": {"value": {"$loop_input": {}}},
+                },
+            ],
+            [
+                {
+                    "node": "second",
+                    "read": {"test": 0, "field": "value"},
+                    "was": _build_read("cut"),
+                    "now": {"$loop_input": {}},
+                },
+            ],
+            id="updated-where-it-stands",
+        ),
+        pytest.param(
+            [
+                _REMOVE_SECOND_TEST,
+                _build_moved_test("first", "second"),
+                _build_added_test("first"),
+                {"op": "update_node", "id": "first", "new_id": "renamed"},
+            ],
+            _build_test_reads("second", "renamed"),
+            id="from-a-loop-renamed-after",
+        ),
+        pytest.param(
+            [
+                {"op": "update_node", "id": "first", "new_id": "renamed"},
+                _REMOVE_SECOND_TEST,
+                _build_moved_test("renamed", "second"),
+                _build_added_test("renamed"),
+            ],
+            _build_test_reads("second", "renamed"),
+            id="from-a-loop-renamed-before",
+        ),
+        pytest.param(
+            [
+                _REMOVE_SECOND_TEST,
+                _build_moved_test("first", "second"),
+                {"op": "remove_node", "id": "first"},
+            ],
+            _build_test_reads("second", "first"),
+            id="from-a-loop-removed-after",
+        ),
+    ],
+)
+def test_a_test_moved_to_another_loop_reports_the_pass_it_now_reads(
+    call_tool: CallTool, operations: list[dict[str, Any]], expected: list[dict[str, Any]]
+) -> None:
+    # Arrange
+    stored = _store(_build_two_loops())
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, *operations))
+
+    # Assert
+    of_tests = [read for read in answer["rewired"] if isinstance(read["read"], dict)]
+    assert [read for read in expected if read not in of_tests] == []
+    assert len(of_tests) == len({json.dumps(read) for read in of_tests})
+
+
+def test_two_changes_of_one_read_of_a_test_name_the_loops_they_read(call_tool: CallTool) -> None:
+    # Arrange
+    second = (
+        LoopBody()
+        .add_step("cut", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 3, value=LoopInput())
+    )
+    first = LoopBody().set_finished_when(PassNumber() >= 2, value=LoopInput())
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("first", max_passes=3, body=first)
+        .add_loop_until("second", max_passes=3, body=second)
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _REMOVE_SECOND_TEST,
+            {
+                "op": "move_node",
+                "test": {"loop": "first", "index": 0},
+                "position": {"after": "cut"},
+            },
+            {
+                "op": "update_node",
+                "test": {"loop": "second", "index": 0},
+                "set": {"value": _build_read("cut")},
+            },
+            {"op": "remove_node", "id": "first"},
+        )
+    )
+
+    # Assert
+    of_value = [
+        (read["was"], read["now"])
+        for read in answer["rewired"]
+        if read["read"] == {"test": 0, "field": "value"}
+    ]
+    assert sorted(of_value, key=json.dumps) == [
+        ({"$loop_input": {}, "loop": "first"}, _build_read("cut")),
+        ({"$loop_input": {}, "loop": "second"}, _build_read("cut")),
+    ]
+
+
+def test_a_test_that_moves_with_the_step_it_reads_before_reports_the_loop_it_now_reads(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    measure = Output("measure")
+    source = (
+        LoopBody()
+        .add_step("measure", calculate, LoopInput(), expression=WIND_MW)
+        .set_finished_when(measure < Previous(measure), value=LoopInput())
+        .add_step("cut", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=1.0)
+    )
+    target = (
+        LoopBody()
+        .add_step("trim", set_marginal_cost, LoopInput(), generator="gas", cost_per_mwh=2.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("source", max_passes=3, body=source)
+        .add_loop_until("target", max_passes=3, body=target)
+    )
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            {
+                **_build_move("measure", start={"frame": "target", "branch": "body"}),
+                "readers": "keep",
+            },
+            {
+                "op": "move_node",
+                "test": {"loop": "source", "index": 0},
+                "position": {"end": {"frame": "target", "branch": "body"}},
+            },
+            _build_moved_test("target", "source"),
+        )
+    )
+
+    # Assert
+    previous = {"$previous": _build_read("measure")}
+    assert {
+        "node": "target",
+        "read": {"test": 0, "field": "condition"},
+        "was": previous | {"loop": "source"},
+        "now": previous | {"loop": "target"},
+    } in answer["rewired"]
+
+
+def test_a_test_moved_away_and_back_reports_nothing(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(_build_two_loops())
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _build_moved_test("first", "second"),
+            _build_moved_test("second", "first"),
+        )
+    )
+
+    # Assert
+    assert answer["rewired"] == []
+
+
+def test_a_test_that_replaces_one_that_reads_the_same_reports_nothing(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_two_loops())
+    remove = {"op": "remove_node", "test": {"loop": "first", "index": 0}}
+
+    # Act
+    answer = _read_answer(_edit(call_tool, stored, remove, _build_added_test("first")))
+
+    # Assert
+    assert answer["rewired"] == []
+
+
+def test_a_test_can_read_another_value_than_the_one_that_moved_out_of_its_loop(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_two_loops().add_variable("is_done", bool, default=True))
+    added = _build_test_node(condition={"$var": "is_done"}, value={"$loop_input": {}})
+    position = {"start": {"frame": "first", "branch": "body"}}
+
+    # Act
+    answer = _read_answer(
+        _edit(
+            call_tool,
+            stored,
+            _REMOVE_SECOND_TEST,
+            _build_moved_test("first", "second"),
+            {"op": "add_node", "node": added, "position": position},
+        )
+    )
+
+    # Assert
+    assert [read for read in answer["rewired"] if read["node"] == "first"] == [
+        {
+            "node": "first",
+            "read": {"test": 0, "field": "condition"},
+            "was": {"$pass_number": {}},
+            "now": {"$var": "is_done"},
+        }
+    ]
+
+
+def test_a_malformed_value_of_an_added_test_names_its_loop(call_tool: CallTool) -> None:
+    # Arrange
+    stored = _store(build_raise_gas_workflow(_NAME))
+    malformed: dict[str, Any] = {"$no_such_marker": {}}
+    position = {"end": {"frame": "raise-loop", "branch": "body"}}
+    test = {"loop": "raise-loop", "index": 0}
+
+    # Act
+    added = _edit(
+        call_tool,
+        stored,
+        {"op": "add_node", "node": _build_test_node(value=malformed), "position": position},
+    )
+    updated = _edit(
+        call_tool, stored, {"op": "update_node", "test": test, "set": {"value": malformed}}
+    )
+
+    # Assert
+    assert "at step 'raise-loop'" in _read_refusal(added)
+    assert _read_refusal(added) == _read_refusal(updated)
+
+
 def _build_transit(*, reader: str = "step") -> Workflow:
     """``cut`` names ``start`` as its input, past ``aside``, and ``mid`` stands above ``coal``,
     which is what ``reader`` says."""
@@ -2940,6 +4457,53 @@ def test_a_copy_put_where_its_read_means_another_value_is_refused_until_the_edit
         renamed
     )
     assert "first-2" in str(_read_answer(beside)["form"])
+
+
+@pytest.mark.parametrize("is_moved_after", [False, True])
+def test_a_copy_that_moves_on_from_where_its_read_means_another_value_is_still_refused(
+    call_tool: CallTool, is_moved_after: bool
+) -> None:
+    # Arrange
+    settle = (
+        LoopBody()
+        .add_step("a", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+    )
+    other = (
+        LoopBody()
+        .add_step("p", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+        .set_finished_when(PassNumber() >= 2, value=LoopInput())
+        .add_step("q", set_marginal_cost, generator="gas", cost_per_mwh=1.0)
+    )
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_loop_until("settle", max_passes=3, body=settle)
+        .add_loop_until("other", max_passes=3, body=other)
+    )
+    after_p = {"after": "p"}
+    operations = (
+        [
+            {
+                "op": "duplicate_node",
+                "id": "a",
+                "position": {"start": {"frame": "other", "branch": "body"}},
+            },
+            _build_move("a-2", **after_p),
+        ]
+        if is_moved_after
+        else [{"op": "duplicate_node", "id": "a", "position": after_p}]
+    )
+
+    # Act
+    refusal = _read_refusal(_edit(call_tool, stored, *operations))
+
+    # Assert
+    assert refusal.startswith(
+        "the node 'a-2' would read 'p' as its input where the node that it copies reads what "
+        "this place cannot give"
+    )
 
 
 def _build_gap_chain() -> Workflow:

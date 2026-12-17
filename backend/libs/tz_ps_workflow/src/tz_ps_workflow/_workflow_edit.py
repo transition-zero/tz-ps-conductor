@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from tz_ps_workflow._edit_operations import EditOperation
+from tz_ps_workflow._edit_operations import EditOperation, FinishCheckId
 from tz_ps_workflow._graph import WorkflowGraph
 from tz_ps_workflow._graph_editor import GraphEditor
 from tz_ps_workflow._open_graph import build_bound_graph, build_open_graph
@@ -16,7 +16,7 @@ from tz_ps_workflow._workflow_so_far import BuildOperation
 @dataclass(frozen=True)
 class WorkflowEdit:
     workflow: Workflow
-    given_ids: tuple[str, ...]
+    given_ids: tuple[str | FinishCheckId, ...]
     reads: ReadChanges
 
 
@@ -30,6 +30,12 @@ def build_edited_workflow(
     for operation in operations:
         editor.run(operation(editor.read_so_far()) if callable(operation) else operation)
     editor.set_bridged_inputs()
-    reads = build_read_changes(before, editor.graph, editor.notes)
+    reads = build_read_changes(
+        before,
+        editor.graph,
+        editor.notes,
+        moved_checks=editor.list_moved_checks(),
+        unchanged_checks=editor.list_unchanged_checks(),
+    )
     workflow = build_workflow(build_bound_graph(editor.graph))
-    return WorkflowEdit(workflow, tuple(editor.notes.given_ids), reads)
+    return WorkflowEdit(workflow, tuple(editor.list_given_ids()), reads)

@@ -25,6 +25,9 @@ def build_removed_read_remedy(slot: OwnedSlot, removed_id: str) -> str:
         case SlotField.RESULT:
             return f"leave {removed_id!r} in place, where an update can change what it does"
         case SlotField.TEST:
-            return f"leave {removed_id!r} in place, or remove {slot.owner!r} too, in the same edit"
+            return (
+                f"update test {slot.slot.index} of {slot.owner!r} to read another node, or "
+                f"remove {slot.owner!r} too, in the same edit"
+            )
         case _:
             return f"update {slot.owner!r} to read another node, or remove it too, in the same edit"

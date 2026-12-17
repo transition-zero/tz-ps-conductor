@@ -10,7 +10,14 @@ from mcp.types import CallToolResult
 from pydantic import Field, JsonValue
 from tz_ps_models import StorableText
 from tz_ps_workflow import ProjectWorkflows
-from tz_ps_workflow.edits import EditedWorkflow, NodeSlot, PlainValue, SlotField, Source
+from tz_ps_workflow.edits import (
+    EditedWorkflow,
+    FinishCheckId,
+    NodeSlot,
+    PlainValue,
+    SlotField,
+    Source,
+)
 from tz_ps_workflow.errors import (
     DuplicateStepNameError,
     StepPackageBrokenError,
@@ -29,7 +36,14 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
     validate_current_workflow_version,
 )
-from tz_ps_http.mcp.workflow_edit_entries import OperationEntry
+from tz_ps_http.mcp.workflow_edit_entries import (
+    AddedFinishedWhen,
+    AddNodeEntry,
+    MoveTestEntry,
+    OperationEntry,
+    RemoveTestEntry,
+    UpdateTestEntry,
+)
 from tz_ps_http.mcp.workflow_edit_operations import build_operations
 from tz_ps_http.mcp.workflow_write_answers import (
     StoredVersionId,
@@ -60,14 +74,16 @@ _STEP_NOT_AVAILABLE = (
 
 
 class WorkflowEditWrite(WorkflowWrite):
-    """``ids`` holds the id of each node an add_node or a duplicate_node put in, in the order
-    of the operations. ``rewired`` holds each read that changed, as ``{node, read, was,
-    now}``, with ``function`` in place of ``node`` for a function's result. Null is an end
-    that no node and no input supplies. An end holds ``loop`` or ``function`` beside the read
-    where both ends read the same otherwise. ``pinned`` holds each input the edit wrote out, as
-    ``{node, read, to}``."""
+    """``ids`` holds, in the order of the operations, the id of each node an add_node or a
+    duplicate_node put in, and ``{loop, index}`` of each finished-when test, as ``form`` holds
+    them. ``rewired`` holds each read that changed, as ``{node, read, was, now}``, with
+    ``function`` in place of ``node`` for a function's result. Null is an end that no node and
+    no input supplies. An end holds ``loop`` or ``function`` beside the read where both ends
+    read the same otherwise, and where two entries name one read of a test: a moved test is
+    compared with the test it replaced and with itself. ``pinned`` holds each input the edit
+    wrote out, as ``{node, read, to}``."""
 
-    ids: NotRequired[list[str]]
+    ids: NotRequired[list[str | dict[str, Any]]]
     rewired: NotRequired[list[dict[str, Any]]]
     pinned: NotRequired[list[dict[str, Any]]]
 
@@ -83,9 +99,10 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowEditWrite]:
         """Change nodes of a workflow without sending its whole form: add, update, move,
-        duplicate or remove steps, calls and frames. The operations apply in order to
-        ``expected_version_id``, the version_id you last read, are checked once, and save one
-        version; a refusal of any of them saves nothing.
+        duplicate or remove steps, calls, Ifs and loops, and add, update, move or remove
+        finished-when tests. The operations apply in order to ``expected_version_id``, the
+        version_id you last read, are checked once, and save one version; a refusal of any of
+        them saves nothing.
 
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
@@ -125,20 +142,36 @@ def _run_and_locate_edit_refusals(edit: Callable[[], EditedWorkflow]) -> EditedW
 
 
 def _build_title(operations: Sequence[OperationEntry]) -> str:
-    counts = Counter(_OPERATION_TITLES[operation.op] for operation in operations)
+    counts = Counter(
+        (_OPERATION_TITLES[operation.op], "test" if _is_of_a_test(operation) else "node")
+        for operation in operations
+    )
     return ", ".join(
-        f"{verb} {count} node{'' if count == 1 else 's'}" for verb, count in counts.items()
+        f"{verb} {count} {noun}{'' if count == 1 else 's'}"
+        for (verb, noun), count in counts.items()
     )
 
 
+def _is_of_a_test(operation: OperationEntry) -> bool:
+    if isinstance(operation, AddNodeEntry):
+        return isinstance(operation.node, AddedFinishedWhen)
+    return isinstance(operation, UpdateTestEntry | MoveTestEntry | RemoveTestEntry)
+
+
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
+    reported = Counter((read.owner, read.slot) for read in edited.rewired)
     return {
-        "ids": list(edited.given_ids),
+        "ids": [
+            {"loop": given.loop_id, "index": given.index}
+            if isinstance(given, FinishCheckId)
+            else given
+            for given in edited.given_ids
+        ],
         "rewired": [
             {
                 "function" if read.slot.field is SlotField.RESULT else "node": read.owner,
                 "read": _build_slot(read.slot),
-                **_build_ends(read.was, read.now),
+                **_build_ends(read.was, read.now, is_alone=reported[read.owner, read.slot] == 1),
             }
             for read in edited.rewired
         ],
@@ -153,11 +186,11 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
     }
 
 
-def _build_ends(was: Source | None, now: Source | None) -> dict[str, JsonValue]:
+def _build_ends(was: Source | None, now: Source | None, *, is_alone: bool) -> dict[str, JsonValue]:
     """``$loop_input`` and ``$param`` name no loop and no function, so two ends that the form
-    writes alike say which they mean."""
+    writes alike say which they mean, and so do the ends of two changes of one read."""
     ends = {"was": _build_read(was), "now": _build_read(now)}
-    if was is None or now is None or ends["was"] != ends["now"]:
+    if is_alone and (was is None or now is None or ends["was"] != ends["now"]):
         return ends
     return {"was": _build_scoped_read(was), "now": _build_scoped_read(now)}
 
@@ -174,7 +207,9 @@ def _build_read(source: Source | PlainValue | None) -> JsonValue:
             )
 
 
-def _build_scoped_read(source: Source) -> JsonValue:
+def _build_scoped_read(source: Source | None) -> JsonValue:
+    if source is None:
+        return None
     held = cast("dict[str, JsonValue]", _build_read(source))
     scope = {"loop": source.loop_id, "function": source.function_name}
     return held | {name: value for name, value in scope.items() if value is not None}
