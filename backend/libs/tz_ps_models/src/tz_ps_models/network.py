@@ -69,8 +69,8 @@ from tz_ps_models.expressions import TimeAxis
 from tz_ps_models.features import (
     DIMENSIONS_FEATURE,
     REQUIRES_KEY,
-    find_unknown_features,
-    validate_requires,
+    find_required_features,
+    list_unknown_features,
 )
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
@@ -428,7 +428,7 @@ class NetworkModel(NamedModel):
     def model_validate(cls, obj: Any, **kwargs: Any) -> Self:
         # Here and not in the validator below: pydantic turns an error that a validator
         # raises into a ValidationError, which every warehouse reads as a corrupt record.
-        if isinstance(obj, Mapping) and (unknown := find_unknown_features(obj)):
+        if isinstance(obj, Mapping) and (unknown := list_unknown_features(obj)):
             raise UnknownFeatureError(unknown, _build_network_identity(obj))
         return super().model_validate(obj, **kwargs)
 
@@ -438,8 +438,9 @@ class NetworkModel(NamedModel):
         from tz_ps_models.framework import get_framework_or_fallback
 
         if isinstance(data, dict) and REQUIRES_KEY in data:
-            validate_requires(data)
-            if unknown := find_unknown_features(data):
+            if find_required_features(data) is None:
+                raise ValueError(f"{REQUIRES_KEY} must be a list of feature names")
+            if unknown := list_unknown_features(data):
                 raise UnknownFeatureError(unknown, _build_network_identity(data))
             # The list is worked out from what the network holds, so none is kept.
             data = {key: value for key, value in data.items() if key != REQUIRES_KEY}

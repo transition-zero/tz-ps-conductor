@@ -361,11 +361,7 @@ class InvalidDimensionsError(ModelsError):
 
 
 class UnknownFeatureError(ModelsError):
-    """A stored network needs a document feature this build does not know.
-
-    Not raised from inside a pydantic validator, which would turn it into a
-    ValidationError that every warehouse reads as a corrupt record.
-    """
+    """A stored network needs a document feature this build does not know."""
 
     def __init__(self, features: Iterable[str], network: str) -> None:
         self.features = tuple(features)

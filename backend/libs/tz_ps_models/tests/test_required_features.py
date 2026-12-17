@@ -31,6 +31,10 @@ _DUMP_WITH_NO_DIMENSION = (
 )
 
 
+# What ``hash_content`` answered for ``_build_network(_SCENARIOS)`` before the list existed.
+_HASH_BEFORE_THE_LIST = "579cde7a27d9719c5cdb08e2a566cb3a86be9954bbd4e3006e08bf6155532b4f"
+
+
 def _build_document(**added: Any) -> dict[str, Any]:
     return {**json.loads(_DUMP_WITH_NO_DIMENSION), **added}
 
@@ -75,14 +79,8 @@ class TestTheListANetworkWrites:
         assert parsed == network
         assert parsed.requires == ("dimensions",)
 
-    def test_the_content_hash_does_not_move_with_the_list(self) -> None:
-        document = _build_network(_SCENARIOS).model_dump(mode="json")
-        del document["requires"]
-
-        assert (
-            NetworkModel.model_validate(document).hash_content()
-            == _build_network(_SCENARIOS).hash_content()
-        )
+    def test_the_content_hash_is_the_one_from_before_the_list_existed(self) -> None:
+        assert _build_network(_SCENARIOS).hash_content() == _HASH_BEFORE_THE_LIST
 
 
 class TestACallerCannotSetTheList:

@@ -10593,6 +10593,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:
     parameters:
@@ -10630,6 +10638,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10685,6 +10701,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

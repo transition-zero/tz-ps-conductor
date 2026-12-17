@@ -4965,7 +4965,7 @@ def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | No
     "/runs/{id}/results",
     operation_id="get_run_results",
     response_model=schemas.RunResults,
-    responses=schemas.build_problem_responses(404, 409),
+    responses=schemas.build_problem_responses(404, 409, 501),
     tags=["runs"],
 )
 def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResults:
@@ -5058,7 +5058,7 @@ def _read_run_measures(
     "/runs/{id}/derived-values",
     operation_id="get_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 500),
+    responses=schemas.build_problem_responses(404, 409, 500, 501),
     tags=["runs"],
     description=(
         "The network's current derived values, worked out from the results of the run, "
@@ -5080,7 +5080,7 @@ def get_run_derived_values(
     "/runs/{id}/derived-values:calculate",
     operation_id="calculate_run_derived_values",
     response_model=schemas.DerivedValueResults,
-    responses=schemas.build_problem_responses(404, 409, 422, 500),
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 501),
     tags=["runs"],
     description=(
         "The derived values sent, worked out from the results of the run as "
