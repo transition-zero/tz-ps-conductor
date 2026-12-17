@@ -415,7 +415,9 @@ class LocalSolveWorker:
         if self._mark_running(task, record.framework_name) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._write_the_input(task, key, read_from)
-        request = self._build_solve_request(task, run, input_handover)
+        request = self._build_solve_request(
+            task, run, input_handover, holds_labels=bool(record.dimensions)
+        )
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _solve_in_place(self, task: SolveTask, run_id: str, input: HandoverInput) -> SolveAttempt:
@@ -429,7 +431,9 @@ class LocalSolveWorker:
         if self._mark_running(task, input.framework) is JobStatus.CANCELLED:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._handover.build_handover_from_record(input.keys)
-        request = self._build_solve_request(task, run, input_handover)
+        with _report_a_storage_failure():
+            holds_labels = bool(list_handover_dimension_names(input_handover))
+        request = self._build_solve_request(task, run, input_handover, holds_labels=holds_labels)
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _find_missing_input_key(self, keys: HandoverKeys) -> ObjectKey | None:
@@ -513,7 +517,7 @@ class LocalSolveWorker:
         return input_handover
 
     def _build_solve_request(
-        self, task: SolveTask, run: Run, input_handover: NetworkHandover
+        self, task: SolveTask, run: Run, input_handover: NetworkHandover, *, holds_labels: bool
     ) -> SolveRequest:
         log = _AttemptLog(self._log, task.job_id, task.attempt)
         # A recovered step repeats its attempt, so the lines its first run wrote go.
@@ -524,9 +528,7 @@ class LocalSolveWorker:
             method=run.method,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(
-                task.job_id,
-                task.attempt,
-                holds_labels=bool(list_handover_dimension_names(input_handover)),
+                task.job_id, task.attempt, holds_labels=holds_labels
             ),
             log=log,
             log_context=build_log_context(),

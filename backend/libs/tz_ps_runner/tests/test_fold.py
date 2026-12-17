@@ -5,7 +5,15 @@ from __future__ import annotations
 import math
 
 import pytest
-from tz_ps_models import OBJECTIVE, FailureReason, NetworkModel, NetworkStatus, Outcome
+from tz_ps_models import (
+    OBJECTIVE,
+    DimensionLabel,
+    FailureReason,
+    NetworkDimension,
+    NetworkModel,
+    NetworkStatus,
+    Outcome,
+)
 from tz_ps_runner.fold import as_network_status, build_run_result
 
 
@@ -42,3 +50,15 @@ class TestARunResult:
         assert math.isnan(result.attribute(OBJECTIVE))
         assert result.attribute("bound") == math.inf
         assert [attribute.name for attribute in result.attributes] == ["bound", OBJECTIVE]
+
+    def test_it_carries_the_dimensions_of_its_network(self) -> None:
+        scenarios = NetworkDimension(
+            name="scenario",
+            labels=(DimensionLabel(key="low", name="Low"),),
+            data={"weight": (1.0,)},
+        )
+        network = NetworkModel(name="grid", framework_name="unregistered", dimensions=(scenarios,))
+
+        result = build_run_result(network)
+
+        assert result.dimensions == (scenarios,)

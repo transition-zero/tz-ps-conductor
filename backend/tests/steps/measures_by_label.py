@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import json
+import subprocess
 from collections.abc import Generator
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -13,12 +14,13 @@ import pytest
 import tz_ps_pypsa
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
-from tz_ps_datawarehouse import StorageConfig, build_solved_network_writer
+from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_solved_network_writer
+from tz_ps_expressions import StoredFigure, build_figure_key, find_stored_figure
 from tz_ps_models import HandoverKeys, NetworkKey, RunValueKind, VersionId
 from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
-from tests.steps.api_client import build_client
+from tests.steps.api_client import build_client, use_storage
 from tests.steps.label_reads_over_http import _build_url
 from tests.steps.network_dimensions import ScenariosContext, _network_of
 from tests.steps.pypsa_stochastic_solve import (
@@ -273,9 +275,64 @@ def label_measures_then_every_measure(stochastic_solve_context: StochasticSolveC
     assert held == {measure.name for measure in tz_ps_pypsa.PyPSAFramework().measures}
 
 
+_GIT_NAMES = {
+    "run_values": ("run_values.parquet", "refs/tz-ps-warehouse/run-values/"),
+    "run_values_by_label": (
+        "run_values_by_label.parquet",
+        "refs/tz-ps-warehouse/run-values-by-label/",
+    ),
+}
+"""For each key of the stored document, the entry of a version's tree and the prefix of the
+ref that hold the same measures in git. The names of ``run_values`` are the ones an app
+released before stochastic scenarios reads, so they are written out here and not imported."""
+
+
+@given(parsers.parse("the scenarios warehouse is {backend}"))
+def label_measures_given_the_warehouse(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]], backend: str
+) -> None:
+    use_storage(monkeypatch, storage_by_backend[backend])
+
+
+def _find_repository() -> Path | None:
+    """None on a warehouse that keeps no git history."""
+    config = get_config(StorageConfig)
+    if config.warehouse_kind != WarehouseKind.GIT.value:
+        return None
+    (found,) = {path.parent for path in Path(config.resolved_root_path).rglob(".git")}
+    return found
+
+
+def _run_git(repository: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(
+        ["git", "-C", str(repository), *arguments], capture_output=True, check=False
+    )
+
+
+def _find_git_blob(repository: Path, commit: str, key: str) -> str | None:
+    """The measures git holds for ``commit`` under the names of ``key``: the ref's, which
+    holds the ones added after the solve, otherwise the entry of the version's tree."""
+    entry, refs = _GIT_NAMES[key]
+    added = _run_git(repository, "rev-parse", "--verify", "--quiet", f"{refs}{commit}")
+    if added.returncode == 0:
+        return added.stdout.decode().strip()
+    listed = _run_git(repository, "ls-tree", commit, "--", entry)
+    assert listed.returncode == 0, listed.stderr
+    line = listed.stdout.decode().strip()
+    return line.split()[2] if line else None
+
+
+def _extract_git_blob(repository: Path, blob: str, destination: Path) -> Path:
+    held = _run_git(repository, "cat-file", "blob", blob)
+    assert held.returncode == 0, held.stderr
+    destination.write_bytes(held.stdout)
+    return destination
+
+
 def _read_stored_payload(context: ScenariosContext) -> tuple[Path, dict[str, Any]]:
     """The network's stored document as a reader of the files finds it, with no code of
     the warehouse."""
+    assert get_warehouse().networks.keeps_run_values, "this warehouse keeps no run values"
     root = Path(get_config(StorageConfig).resolved_root_path)
     name = _network_of(context).name
     for path in root.rglob("*.json"):
@@ -311,14 +368,29 @@ def _find_any_measures_file(context: ScenariosContext) -> Path:
     return found[0]
 
 
+def _find_git_measures(context: StochasticSolveContext, key: str) -> str | None:
+    repository = _find_repository()
+    if repository is None:
+        return None
+    _, version = _find_authored(context)
+    return _find_git_blob(repository, str(version), key)
+
+
 @then(parsers.parse('the stored network names a measures file under "{key}"'))
-def label_measures_then_a_file_under(scenarios_context: ScenariosContext, key: str) -> None:
+def label_measures_then_a_file_under(
+    scenarios_context: ScenariosContext, stochastic_solve_context: StochasticSolveContext, key: str
+) -> None:
     assert _find_measures_file(scenarios_context, key) is not None
+    if _find_repository() is not None:
+        assert _find_git_measures(stochastic_solve_context, key) is not None
 
 
 @then(parsers.parse('the stored network names no measures file under "{key}"'))
-def label_measures_then_no_file_under(scenarios_context: ScenariosContext, key: str) -> None:
+def label_measures_then_no_file_under(
+    scenarios_context: ScenariosContext, stochastic_solve_context: StochasticSolveContext, key: str
+) -> None:
     assert _find_measures_file(scenarios_context, key) is None
+    assert _find_git_measures(stochastic_solve_context, key) is None
 
 
 def _read_stored_coordinates(context: ScenariosContext) -> list[str | None]:
@@ -347,26 +419,90 @@ def label_measures_then_no_stored_scenario(scenarios_context: ScenariosContext) 
     assert _read_stored_coordinates(scenarios_context) == [None]
 
 
-@then(parsers.parse('a reader of the key "{key}" alone finds no measures'))
-def label_measures_then_an_older_reader_finds_none(
-    scenarios_context: ScenariosContext, key: str
+def _list_released_reads(
+    scenarios_context: ScenariosContext, solve_context: StochasticSolveContext, scratch: Path
+) -> dict[str, Path | None]:
+    """The measures file an app released before stochastic scenarios finds in each place it
+    reads, and no place on a warehouse that keeps no run values."""
+    if not get_warehouse().networks.keeps_run_values:
+        return {}
+    places = {"the stored document": _find_measures_file(scenarios_context, "run_values")}
+    repository = _find_repository()
+    if repository is not None:
+        _, version = _find_authored(solve_context)
+        blob = _find_git_blob(repository, str(version), "run_values")
+        places["git"] = (
+            None
+            if blob is None
+            else _extract_git_blob(repository, blob, scratch / "released.parquet")
+        )
+    return places
+
+
+@then("a released app finds no measures of the scenarios network")
+def label_measures_then_a_released_app_finds_none(
+    scenarios_context: ScenariosContext,
+    stochastic_solve_context: StochasticSolveContext,
+    tmp_path: Path,
 ) -> None:
-    assert _find_measures_file(scenarios_context, key) is None
+    places = _list_released_reads(scenarios_context, stochastic_solve_context, tmp_path)
+    assert all(file is None for file in places.values()), places
 
 
 @then(
-    parsers.parse('a reader of the key "{key}" alone finds the total of "{measure}" as {total:g}')
+    parsers.parse(
+        'a released app finds the total of "{measure}" as {total:g} in every place it reads'
+    )
 )
-def label_measures_then_an_older_reader_finds_a_total(
-    scenarios_context: ScenariosContext, key: str, measure: str, total: float
+def label_measures_then_a_released_app_finds_a_total(
+    scenarios_context: ScenariosContext,
+    stochastic_solve_context: StochasticSolveContext,
+    tmp_path: Path,
+    measure: str,
+    total: float,
 ) -> None:
-    """The sum an app released before stochastic scenarios makes: every total row of the
-    measure, with no column it did not know."""
-    file = _find_measures_file(scenarios_context, key)
-    assert file is not None
-    (held,) = duckdb.execute(
-        "SELECT sum(value) FROM read_parquet(?) "
-        "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL",
-        [file.as_posix(), measure],
-    ).fetchone() or (None,)
-    assert held == pytest.approx(total, rel=_TOLERANCE)
+    """The sum that app makes: every total row of the measure, with no column it did not
+    know."""
+    places = _list_released_reads(scenarios_context, stochastic_solve_context, tmp_path)
+    assert places, "this warehouse keeps no run values"
+    for place, file in places.items():
+        assert file is not None, place
+        (held,) = duckdb.execute(
+            "SELECT sum(value) FROM read_parquet(?) "
+            "WHERE kind = 'measure' AND name = ? AND timestep_index IS NULL",
+            [file.as_posix(), measure],
+        ).fetchone() or (None,)
+        assert held == pytest.approx(total, rel=_TOLERANCE), place
+
+
+def _find_figure(context: StochasticSolveContext, name: str) -> StoredFigure:
+    key, version = _find_authored(context)
+    metadata = get_runner().networks.get_record(key, version_id=version).metadata or {}
+    stored = find_stored_figure(str(metadata.get(build_figure_key(name))))
+    assert stored is not None, metadata
+    return stored
+
+
+@then(parsers.parse('the stored figure "{name}" of the scenarios network holds no value'))
+def label_measures_then_a_figure_holds_no_value(
+    stochastic_solve_context: StochasticSolveContext, name: str
+) -> None:
+    stored = _find_figure(stochastic_solve_context, name)
+    assert stored.value is None, stored
+    # A figure the filling job would come back to is worked out later, by the same code.
+    assert not stored.is_fillable, stored
+
+
+@then(parsers.parse('the stored figure "{name}" of the scenarios network holds a value'))
+def label_measures_then_a_figure_holds_a_value(
+    stochastic_solve_context: StochasticSolveContext, name: str
+) -> None:
+    assert _find_figure(stochastic_solve_context, name).value is not None
+
+
+@then(parsers.parse('the stored figure "{name}" of the scenarios network holds {value:g}'))
+def label_measures_then_a_figure_holds(
+    stochastic_solve_context: StochasticSolveContext, name: str, value: float
+) -> None:
+    held = _find_figure(stochastic_solve_context, name).value
+    assert held == pytest.approx(value, rel=_TOLERANCE)

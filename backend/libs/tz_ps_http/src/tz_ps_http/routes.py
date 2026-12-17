@@ -1799,33 +1799,43 @@ def _find_unchanged_series_response(
     cache_control: str,
 ) -> Response | None:
     """The 304 a conditional series read answers, and None where the read must run. An
-    unconditional read that names an attribute, or reads inputs, reads no record here, so
-    it pays nothing for this.
+    unconditional read reads no record here, so it pays nothing for this.
 
     A ``*`` runs the read rather than answering here, because the checks that refuse an
     unsolved version and a series the version does not hold run inside it. The read that
-    holds a representation answers 304 where it builds its body.
+    holds a representation answers 304 where it builds its body. A read of the outputs of
+    a version that holds no result runs too, so it says that before anything else.
 
     Raises what ``validate_series_read_labels`` raises, before a 304, so a read the labels
-    refuse is never answered as unchanged, and for a read of every output, which the read
-    itself answers as stored.
+    refuse is never answered as unchanged.
     """
-    is_conditional = if_none_match is not None and not _is_any_tag_offered(if_none_match)
-    is_every_output = wanted.are_outputs and not wanted.attributes
-    if not is_conditional and not is_every_output:
+    if if_none_match is None or _is_any_tag_offered(if_none_match):
         return None
     record = read_record()
+    if wanted.are_outputs and record.version.status is not NetworkStatus.SUCCEEDED:
+        return None
     etag = _build_series_etag(record, wanted)
-    is_unchanged = is_conditional and _is_unchanged(etag, if_none_match)
-    if is_unchanged or is_every_output:
-        validate_series_read_labels(
-            record,
-            wanted.url_tokens,
-            wanted.attributes,
-            dict(wanted.coordinates),
-            are_outputs=wanted.are_outputs,
-        )
-    return _build_not_modified(etag, cache_control) if is_unchanged else None
+    if not _is_unchanged(etag, if_none_match):
+        return None
+    validate_series_read_labels(
+        record,
+        wanted.url_tokens,
+        wanted.attributes,
+        dict(wanted.coordinates),
+        are_outputs=wanted.are_outputs,
+    )
+    return _build_not_modified(etag, cache_control)
+
+
+def _validate_every_result_labels(read: NetworkSeriesRead, coordinates: Mapping[str, str]) -> None:
+    """Raises what ``validate_result_labels`` raises for ``read``, which names no
+    attribute and so answers each result as stored. A read refused here never starts its
+    body, so nothing else discards what it staged."""
+    try:
+        validate_result_labels(coordinates, read.record.dimensions)
+    except ValueError:
+        read.discard()
+        raise
 
 
 def _build_series_json_response(
@@ -3922,6 +3932,8 @@ def get_network_output_series(
         staging_id=get_correlation_id(request),
         coordinates=coordinate,
     )
+    if not attribute:
+        _validate_every_result_labels(read, coordinate)
     return _build_series_json_response(
         read,
         read.iterate_json(),
@@ -3977,6 +3989,8 @@ def get_network_output_series_index(
         component_names=component or (),
         coordinates=coordinate,
     )
+    if not attribute:
+        validate_result_labels(coordinate, index.record.dimensions)
     return _build_series_index_resource(
         index,
         response,
@@ -5272,14 +5286,13 @@ def _build_log_attempt(attempt: JobAttempt | None) -> schemas.RunLogAttempt | No
 def get_run_results(
     run_id: RunIdSegment, runner: RunnerDep, coordinate: CoordinateQuery
 ) -> schemas.RunResults:
-    dimensions = _read_authored_network(run_id, runner).dimensions
-    validate_result_labels(coordinate, dimensions)
     result = runner.get_result(run_id)
+    validate_result_labels(coordinate, result.dimensions)
     return schemas.RunResults(
         run_id=run_id,
         objective=find_objective(result, f"run {run_id!r}"),
         snapshots=list(result.timesteps),
-        outputs=build_outputs(build_result_at_labels(result, coordinate, dimensions)),
+        outputs=build_outputs(build_result_at_labels(result, coordinate, result.dimensions)),
         constraints=build_constraint_results(result),
         global_constraints=build_global_constraint_results(result),
     )

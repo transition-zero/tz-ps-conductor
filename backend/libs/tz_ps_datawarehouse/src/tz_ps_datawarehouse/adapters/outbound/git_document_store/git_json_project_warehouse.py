@@ -501,6 +501,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         beside = (
             attempts_prefix,
             _git.RUN_VALUES_REFS_PREFIX,
+            _git.RUN_VALUES_BY_LABEL_REFS_PREFIX,
             _git.FIGURES_REFS_PREFIX,
             _git.QUERY_ANSWERS_REFS_PREFIX,
             _git.AGGREGATES_REFS_PREFIX,

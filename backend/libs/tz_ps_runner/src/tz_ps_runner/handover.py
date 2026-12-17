@@ -71,7 +71,7 @@ class HandoverSpace:
     ) -> NetworkHandover:
         """``holds_labels`` is whether the network solved holds a dimension, which names
         the run values under ``HandoverKeys.run_values_by_label``."""
-        return self._build_handover_under(
+        return self._build_handover_with_run_values(
             f"{_build_job_prefix(job_id)}/{attempt}/output", holds_labels=holds_labels
         )
 
@@ -81,7 +81,7 @@ class HandoverSpace:
         """Where a stored version is put to work out its measures. Derived from
         ``work_id`` alone, so a repeated attempt writes the same objects again.
         ``holds_labels`` is ``build_output_handover``'s."""
-        return self._build_handover_under(
+        return self._build_handover_with_run_values(
             f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}", holds_labels=holds_labels
         )
 
@@ -145,17 +145,23 @@ class HandoverSpace:
         segments = (key.split(_SEPARATOR) for key in keys)
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
-    def _build_handover_under(
-        self, prefix: str, *, holds_labels: bool | None = None
+    def _build_handover_under(self, prefix: str) -> NetworkHandover:
+        return NetworkHandover(
+            self.object_store,
+            topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
+            series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
+        )
+
+    def _build_handover_with_run_values(
+        self, prefix: str, *, holds_labels: bool
     ) -> NetworkHandover:
-        """With no ``holds_labels``, a handover that names no run values."""
         run_values = ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
-            run_values=run_values if holds_labels is False else None,
-            run_values_by_label=run_values if holds_labels is True else None,
+            run_values=None if holds_labels else run_values,
+            run_values_by_label=run_values if holds_labels else None,
         )
 
 
