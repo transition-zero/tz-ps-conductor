@@ -7,16 +7,19 @@ from typing import Any
 
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SCRIPT = BACKEND / "ci_scripts" / "release_downloads_slack_message.py"
 _REPO = "acme/repo"
 
 
-def _release(tag: str, **counts: int) -> dict[str, Any]:
+def _release(tag: str, published: str = "2026-12-01T00:00:00Z", **counts: int) -> dict[str, Any]:
     names = {
         "exe": "app-1.0.0-win-x64.exe",
         "exe_map": "app-1.0.0-win-x64.exe.blockmap",
         "fixed_exe": "app-win-x64.exe",
         "dmg": "app-1.0.0-mac-arm64.dmg",
+        "dmg_map": "app-1.0.0-mac-arm64.dmg.blockmap",
         "zip": "app-1.0.0-mac-arm64.zip",
         "zip_map": "app-1.0.0-mac-arm64.zip.blockmap",
         "appimage": "app-1.0.0-linux-x86_64.AppImage",
@@ -28,6 +31,7 @@ def _release(tag: str, **counts: int) -> dict[str, Any]:
     return {
         "tag_name": tag,
         "draft": False,
+        "published_at": published,
         "assets": [{"name": names[key], "download_count": n} for key, n in counts.items()],
     }
 
@@ -39,9 +43,24 @@ def _table(*pages: list[dict[str, Any]]) -> list[str]:
         capture_output=True,
         text=True,
         check=True,
+        timeout=TIMEOUT_SECONDS,
     )
     lines: list[str] = json.loads(completed.stdout)["text"].splitlines()
     return [" ".join(line.split()) for line in lines[2 : lines.index("```", 2)]]
+
+
+def test_the_header_names_each_column_of_a_row() -> None:
+    # Arrange
+    release = _release("v1.0.0", exe=1, dmg=2, appimage=3)
+
+    # Act
+    table = _table([release])
+
+    # Assert
+    assert table[:2] == [
+        "Release Total Down Up Windows d/u macOS d/u Linux d/u",
+        "v1.0.0 6 6 0 1/0 2/0 3/0",
+    ]
 
 
 def test_a_release_counts_its_installers_down_and_its_blockmaps_up_by_os() -> None:
@@ -52,12 +71,12 @@ def test_a_release_counts_its_installers_down_and_its_blockmaps_up_by_os() -> No
     table = _table([release])
 
     # Assert
-    assert table[1] == "v1.0.0 42 29 13 7/5 13/8 9/0"
+    assert table[1] == "v1.0.0 35 22 13 7/5 6/8 9/0"
 
 
-def test_sboms_update_feeds_and_python_packages_are_not_counted() -> None:
+def test_update_zips_dmg_blockmaps_sboms_feeds_and_python_packages_are_not_counted() -> None:
     # Arrange
-    release = _release("v1.0.0", exe=1, sbom=50, feed=60, wheel=70, sdist=80)
+    release = _release("v1.0.0", exe=1, zip=30, dmg_map=40, sbom=50, feed=60, wheel=70, sdist=80)
 
     # Act
     table = _table([release])
@@ -83,9 +102,9 @@ def test_every_nightly_is_summed_in_one_row_below_the_named_releases() -> None:
     assert table[-1] == "All 10 7 3 7/3 0/0 0/0"
 
 
-def test_only_the_newest_named_releases_are_listed_but_all_of_them_are_summed() -> None:
+def test_only_the_newest_published_releases_are_listed_but_all_of_them_are_summed() -> None:
     # Arrange
-    releases = [_release(f"v1.0.{n}", exe=1) for n in range(12, 0, -1)]
+    releases = [_release(f"v1.0.{n}", f"2026-12-{n:02}T00:00:00Z", exe=1) for n in range(1, 13)]
 
     # Act
     table = _table(releases)

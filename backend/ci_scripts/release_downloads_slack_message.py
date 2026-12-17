@@ -1,11 +1,9 @@
-"""Turn the repository's releases into a Slack table of desktop downloads.
+"""Reads the pages of ``gh api --paginate --slurp .../releases`` on stdin and prints
+``{"text": ...}`` in Slack mrkdwn, for an incoming webhook.
 
-    gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100" \\
-        | python ci_scripts/release_downloads_slack_message.py --repo "$GH_REPO" > message.json
-
-Down counts the installers and the macOS update zip. Up counts the `.blockmap` files the
-updater fetches, a proxy for upgrades. Every nightly GitHub still holds is summed in one row.
-Prints ``{"text": ...}`` in Slack mrkdwn, for an incoming webhook.
+Down counts the installers. Up counts the `.blockmap` files the updater fetches, a proxy for
+upgrades. The macOS updater fetches the update zip with its blockmap, so the zip itself is not
+counted, and never fetches the dmg's blockmap.
 """
 
 from __future__ import annotations
@@ -19,9 +17,12 @@ from typing import Any
 MAX_RELEASES = 10
 
 _OSES = ("Windows", "macOS", "Linux")
-_DESKTOP = {".exe": "Windows", ".dmg": "macOS", ".zip": "macOS", ".AppImage": "Linux"}
-_BLOCKMAP = ".blockmap"
-_LEGEND = "_Down = installer downloads · Up = .blockmap downloads (upgrade proxy) · d/u = down/up_"
+_DOWN = {".exe": "Windows", ".dmg": "macOS", ".AppImage": "Linux"}
+_UP = {".exe.blockmap": "Windows", ".zip.blockmap": "macOS"}
+_LEGEND = (
+    "_Down = installer downloads · Up = updater .blockmap downloads (upgrade proxy)"
+    " · d/u = down/up_"
+)
 
 Tally = Counter[tuple[str, str]]
 
@@ -40,7 +41,9 @@ def main() -> int:
 def build_message(repo: str, releases: list[dict[str, Any]]) -> str:
     published = [r for r in releases if r["tag_name"].startswith("v") and not r.get("draft")]
     nightlies = [r for r in published if "-nightly." in r["tag_name"]]
-    named = [r for r in published if r not in nightlies][:MAX_RELEASES]
+    named = sorted(
+        (r for r in published if r not in nightlies), key=lambda r: r["published_at"], reverse=True
+    )[:MAX_RELEASES]
 
     rows = [(r["tag_name"], _tally(r)) for r in named]
     if nightlies:
@@ -74,9 +77,11 @@ def _tally(release: dict[str, Any]) -> Tally:
 
 
 def _classify(name: str) -> tuple[str, str] | None:
-    base = name.removesuffix(_BLOCKMAP)
-    direction = "up" if base != name else "down"
-    return next(((os, direction) for suffix, os in _DESKTOP.items() if base.endswith(suffix)), None)
+    for direction, suffixes in (("up", _UP), ("down", _DOWN)):
+        for suffix, os in suffixes.items():
+            if name.endswith(suffix):
+                return os, direction
+    return None
 
 
 def _row(label: str, tally: Tally, width: int) -> str:
