@@ -22,6 +22,7 @@ from tz_ps_models import (
     GroupedValues,
     GroupKey,
     GroupLimit,
+    NetworkDimension,
     NetworkRecord,
     NumberRow,
     OverTime,
@@ -251,7 +252,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
                 "bucket_maxima": None if maxima is None else _list_maxima(grouped, maxima),
                 "looks": _list_looks(owner, network, record.framework_name, grouped),
-                "notes": _list_notes(grouped, plan.unread_maxima),
+                "notes": _list_notes(grouped, plan.unread_maxima, record.dimensions),
                 "client_shows_view": has_view and client_supports_apps(ctx),
             }
             size = calculate_response_bytes(data)
@@ -431,13 +432,23 @@ def _list_looks(
     return looks
 
 
-def _list_notes(grouped: GroupedValues, unread_maxima: str | None) -> list[str]:
+def _list_notes(
+    grouped: GroupedValues, unread_maxima: str | None, dimensions: Sequence[NetworkDimension]
+) -> list[str]:
     notes = [
         f"no component holds a value of {key.by!r}, so it gives one group; group by "
         "another key to split the values"
         for key in grouped.keys
         if key.values == (None,)
     ]
+    if dimensions:
+        named = " and ".join(repr(dimension.name) for dimension in dimensions)
+        noun = "dimension" if len(dimensions) == 1 else "dimensions"
+        notes.append(
+            f"the network holds the {noun} {named}, and this chart shows the value stored "
+            "under each attribute's own name; a value one label holds of its own, such as "
+            "that of one stochastic scenario, is not charted"
+        )
     if unread_maxima is not None:
         notes.append(f"the highest timestep of each bucket was not read: {unread_maxima}")
     return notes

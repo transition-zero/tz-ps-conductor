@@ -5,10 +5,14 @@ from typing import Annotated, NotRequired, TypedDict
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from pydantic import Field, with_config
-from tz_ps_models.errors import UnknownDimensionError, UnknownLabelError
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dimension_edits import DimensionEdit, DimensionsEdit, LabelEdit
+from tz_ps_conductor.dimension_edits import (
+    DimensionEdit,
+    DimensionsEdit,
+    LabelEdit,
+    build_label_removal,
+)
 from tz_ps_conductor.errors import InvalidLabelRemovalError
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
@@ -122,44 +126,15 @@ def add_dimension_tools(server: MCPServer) -> None:
         ``data`` holds, for each weighting, one number for each label that stays, in the
         labels' order. Omitted, each label that stays keeps its own numbers, which the
         framework can refuse: the probabilities of stochastic scenarios must still add
-        up to 1. Removing every label removes the dimension. A refusal writes nothing.
+        up to 1. Removing every label removes the dimension, and takes no ``data``. A
+        refusal writes nothing.
         ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             held = owner.get_network_record(network, version_id=before).dimensions
-            target = next((found for found in held if found.name == dimension), None)
-            if target is None:
-                raise UnknownDimensionError(dimension)
-            held_keys = [label.key for label in target.labels]
-            unknown = next((key for key in keys if key not in held_keys), None)
-            if unknown is not None:
-                raise UnknownLabelError(dimension, unknown)
-            kept = [index for index, key in enumerate(held_keys) if key not in keys]
-            edits = []
-            for found in held:
-                positions = kept if found is target else range(len(found.labels))
-                if not positions:
-                    continue
-                own = {
-                    name: [values[index] for index in positions]
-                    for name, values in found.data.items()
-                }
-                edits.append(
-                    DimensionEdit(
-                        name=found.name,
-                        labels=tuple(
-                            LabelEdit(name=found.labels[index].name, key=found.labels[index].key)
-                            for index in positions
-                        ),
-                        data=data if found is target and data is not None else own,
-                    )
-                )
-            edit = DimensionsEdit(
-                dimensions=tuple(edits),
-                removed_labels=frozenset((dimension, key) for key in keys),
-            )
+            edit = build_label_removal(held, dimension, keys, data)
             removed = owner.build_dimensions_check(network, edit).removed_labels
             saved = owner.update_dimensions_from_edit(
                 network,

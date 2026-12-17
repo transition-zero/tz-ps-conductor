@@ -176,14 +176,6 @@ class ConstraintRowsNotFoundError(McpError):
         )
 
 
-class LabelNamedTwiceError(McpError):
-    def __init__(self, attribute: str, dimension: str) -> None:
-        super().__init__(
-            f"{attribute!r} names a label of the dimension {dimension!r}, which a coordinate "
-            "names too; name the label in one of the two"
-        )
-
-
 class ChartOfResultByLabelError(McpError):
     def __init__(self, expression: str, dimension: str) -> None:
         super().__init__(

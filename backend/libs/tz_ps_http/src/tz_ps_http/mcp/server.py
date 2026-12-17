@@ -36,7 +36,10 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
 )
-from tz_ps_models.effective_values import validate_coordinates
+from tz_ps_models.effective_values import (
+    validate_coordinates,
+    validate_one_label_for_each_dimension,
+)
 from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_conductor import (
@@ -112,10 +115,10 @@ from tz_ps_http.mcp.tool_support import (
     calculate_next_offset,
     get_declared_type,
     list_history_after_write,
+    raise_label_refusals_naming_coordinates,
     raise_refusals_as_tool_errors,
     read_until_ended,
     validate_current_version,
-    validate_one_label_for_each_dimension,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
 from tz_ps_http.schemas import MAX_PAGE_LIMIT, VersionTitle
@@ -421,7 +424,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         held = as_version_id(version_id)
         at_labels = coordinates or {}
-        with raise_refusals_as_tool_errors():
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
@@ -500,7 +503,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         """
         held = as_version_id(version_id)
         at_labels = coordinates or {}
-        with raise_refusals_as_tool_errors():
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             validate_one_label_for_each_dimension(attributes or (), at_labels)
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)

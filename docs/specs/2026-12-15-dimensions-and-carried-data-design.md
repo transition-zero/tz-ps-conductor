@@ -967,7 +967,7 @@ On a network without dimensions, a request with no `coordinate` behaves as today
 Decision D8 has three cases. A raw read returns each output under a name that holds its label. A network file export writes every label. An effective read of a result must name a label. The third case holds on every read path, not only over HTTP. The refusal comes from how results are stored and from the effective value function (section 2.7):
 
 - **Python library.** `ComponentHandle.find_value` and `Project.read_component_columns` raise "name a label" for an output attribute with no coordinates. `Network.get_results()` returns a network whose output attributes are members.
-- **CSV and file exports.** `SeriesCsvSelection` and the MCP tool `export_results` need `coordinates` to name an output attribute by its plain name. A network file export writes every label.
+- **CSV and file exports.** `SeriesCsvSelection` needs `coordinates` to name an output attribute by its plain name. A network file export writes every label, so the MCP tool `export_results`, which writes a network file, takes no coordinates.
 - **Code that reads a component object directly.** An output attribute has no value under its plain name. Such code finds nothing; it cannot find another label's value.
 
 The HTTP contract tests cover each row above. One test for each Python and CSV path asserts the refusal.
@@ -994,7 +994,8 @@ The HTTP contract tests cover each row above. One test for each Python and CSV p
 - A member is removed with `ComponentHandle.clear_member`, which takes the attribute and the coordinates that `set_member` takes.
 - A direct save, `Project.save_network`, applies the dimension rules: the rules of section 2.6 for dimensions, labels and label data. It also refuses a member that names a dimension or a label the network does not hold. It does not run the other checks of `Network.validate()`.
 - `Project` gains `update_dimensions`, beside `update_timesteps` and `update_snapshot_weightings`.
-- MCP tools in `backend/libs/tz_ps_http/src/tz_ps_http/mcp/`: the network tool returns dimensions. `list_components`, `summarise_series`, `read_output_series`, `get_results_summary`, `show_chart` and `export_results` take coordinates. `write_series` and `copy_component_values` take a member's name. `set_timesteps` and `slice_timesteps` take periods. One new tool replaces dimensions and another removes a label, because the project declares a tool that removes data apart from one that replaces it.
+- MCP tools in `backend/libs/tz_ps_http/src/tz_ps_http/mcp/`: the network tool returns dimensions. `list_components`, `summarise_series`, `read_output_series` and `get_results_summary` take coordinates. `export_results` takes none: it writes a whole network file, which holds every label (decision D8). `write_series` and `copy_component_values` take a member's name. `set_timesteps` and `slice_timesteps` take periods. One new tool replaces dimensions and another removes a label, because the project declares a tool that removes data apart from one that replaces it.
+- Left to a later part: coordinates on `show_chart`. A chart reads through the values query, which holds no coordinates yet, and the tool takes them once the values query does. Until then `show_chart` refuses a formula that reads a result of a network that holds a dimension, `objective()` included, and its refusal names `get_results_summary`.
 
 ### 7. Frontend (WP2, WP3, WP6)
 

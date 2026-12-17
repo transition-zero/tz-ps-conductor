@@ -401,8 +401,8 @@ The owner chose each shape on 2026-12-08.
 
 ### Dimensions and labels
 
-#3492 gives the tools the dimensions of
-`docs/specs/2026-12-15-dimensions-and-carried-data-design.md`, section 6.6.
+The tools read and change the dimensions that section 6.6 of
+`docs/specs/2026-12-15-dimensions-and-carried-data-design.md` describes (#3492).
 
 - `get_network` answers `dimensions`: each dimension's name, its labels as a key and a
   name, and its data. A network that holds none answers no `dimensions`.
@@ -416,15 +416,22 @@ The owner chose each shape on 2026-12-08.
 - `get_results_summary` refuses a read of a network that holds a dimension unless
   `coordinates` name one label of each, because such a network holds each result once for
   each label. `read_output_series` refuses a plain output attribute in the same way, and
-  still reads a member named in full.
-- `show_chart` takes no coordinates, because `ValueQuery` holds none. It refuses a formula
-  that reads a result of a network that holds a dimension.
-- An unknown dimension or label is a tool error that names it.
+  still reads a member named in full. Each refusal ends by naming `coordinates`.
+- `show_chart` takes no coordinates, because `ValueQuery` holds none. It refuses a
+  formula that reads a result of a network that holds a dimension, `objective()`
+  included, and the refusal names `get_results_summary` and `read_output_series`. A chart
+  of an input of such a network shows the value stored under the attribute's own name,
+  and a note in `notes` says so.
+- `export_results` takes no coordinates. It writes a whole network file, which holds
+  every label.
+- An unknown dimension or label is a tool error that names it. So is an attribute that
+  names a label of a dimension that `coordinates` name too.
 - `write_series` and `copy_component_values` take a member's name as an attribute.
 - `set_dimensions` replaces the dimensions through `Project.update_dimensions_from_edit`
   and removes no label. `remove_labels` removes labels of one dimension and each member
-  that names one, and answers how many members each label held.
-- With these tools `tools/list` holds 119,735 bytes of its 120,000.
+  that names one, and answers how many members each label held. The edit it saves comes
+  from `build_label_removal` in `tz_ps_conductor/dimension_edits.py`, which refuses
+  `data` when no label stays.
 
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it

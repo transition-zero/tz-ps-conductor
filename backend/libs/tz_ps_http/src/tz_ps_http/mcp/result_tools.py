@@ -29,6 +29,7 @@ from tz_ps_models import (
     VersionId,
     list_global_constraint_names,
 )
+from tz_ps_models.effective_values import validate_one_label_for_each_dimension
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_runner.fold import build_run_result
@@ -53,8 +54,8 @@ from tz_ps_http.mcp.tool_support import (
     calculate_next_offset,
     calculate_response_bytes,
     get_declared_type,
+    raise_label_refusals_naming_coordinates,
     raise_refusals_as_tool_errors,
-    validate_one_label_for_each_dimension,
 )
 
 MAX_SUMMARY_PAGE = 100
@@ -172,7 +173,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         name. The objective is of the whole solve.
         """
         at_labels = coordinates or {}
-        with raise_refusals_as_tool_errors():
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             validate_result_labels(at_labels, record.dimensions)
@@ -252,7 +253,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         that dimension.
         """
         at_labels = coordinates or {}
-        with raise_refusals_as_tool_errors():
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             cap.validate_value_count(len(component_names), limit)
             validate_one_label_for_each_dimension([attribute], at_labels)
             owner = Project.get(project)

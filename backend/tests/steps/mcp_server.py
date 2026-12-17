@@ -803,6 +803,15 @@ def _(mcp_context: McpContext, network: str, project: str, first: str, second: s
 
     assert read_load(first) == pytest.approx(list(VIC_LOAD))
     assert read_load(second) == pytest.approx([value + 10.0 for value in VIC_LOAD])
+    for key in (first, second):
+        summary = _call(
+            mcp_context, "get_results_summary", {**held, "coordinates": {"scenario": key}}
+        )
+        rows = [row for group in summary["groups"] for row in group["rows"]]
+        named = [name for row in rows for name in (*row["outputs"], *row["series_lengths"])]
+        assert not [name for name in named if "[" in name], named
+        built = {row["name"]: row["outputs"].get("p_nom_opt") for row in rows}
+        assert built["sa_gas"] == pytest.approx(200.0), built
 
 
 @then("the MCP export folder holds that file and no other")

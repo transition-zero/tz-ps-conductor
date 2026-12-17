@@ -309,7 +309,10 @@ def test_summarise_series_refuses_a_member_of_the_dimension_a_coordinate_names(
 
     # Assert
     assert refused.is_error
-    assert "'p_max_pu[scenario=high]' names a label of the dimension 'scenario'" in _text(refused)
+    assert _text(refused).endswith(
+        "'p_max_pu[scenario=high]' names a label of the dimension 'scenario', which a "
+        "coordinate names too; name the label in one of the two"
+    )
 
 
 def test_get_results_summary_refuses_a_read_that_names_no_label(call_tool: CallTool) -> None:
@@ -321,7 +324,7 @@ def test_get_results_summary_refuses_a_read_that_names_no_label(call_tool: CallT
 
     # Assert
     assert refused.is_error
-    assert "must name a label of the dimension 'scenario'" in _text(refused)
+    assert "must name a label of the dimension 'scenario'; pass coordinates" in _text(refused)
 
 
 @pytest.mark.parametrize("key", ["low", "high"])
@@ -355,7 +358,7 @@ def test_read_output_series_refuses_a_plain_name_that_names_no_label(call_tool: 
     # Assert
     assert refused.is_error
     assert "'p' has no value of its own" in _text(refused)
-    assert "must name a label of the dimension 'scenario'" in _text(refused)
+    assert "must name a label of the dimension 'scenario'; pass coordinates" in _text(refused)
 
 
 @pytest.mark.parametrize("key", ["low", "high"])
@@ -397,9 +400,10 @@ def test_read_output_series_refuses_a_member_of_the_dimension_a_coordinate_names
 
     # Assert
     assert refused.is_error
-    assert (
-        "'p[scenario=high]' names a label of the dimension 'scenario', which a coordinate names too"
-    ) in _text(refused)
+    assert _text(refused).endswith(
+        "'p[scenario=high]' names a label of the dimension 'scenario', which a coordinate "
+        "names too; name the label in one of the two"
+    )
 
 
 @pytest.mark.parametrize("tool", _TAKE_COORDINATES)
@@ -489,8 +493,11 @@ def test_a_read_of_a_network_with_no_dimension_refuses_a_coordinate_and_names_it
     assert "the network holds no dimension 'scenario'" in _text(refused)
 
 
+@pytest.mark.parametrize(
+    ("expression", "group_by"), [("Generator.p", ["component"]), ("objective()", [])]
+)
 def test_show_chart_refuses_a_result_of_a_network_that_holds_a_dimension(
-    call_tool: CallTool,
+    call_tool: CallTool, expression: str, group_by: list[str]
 ) -> None:
     # Arrange
     _save_results(has_scenarios=True)
@@ -498,12 +505,7 @@ def test_show_chart_refuses_a_result_of_a_network_that_holds_a_dimension(
     # Act
     refused = call_tool(
         "show_chart",
-        {
-            **_NETWORK,
-            "expression": "Generator.p",
-            "chart_type": "column",
-            "group_by": ["component"],
-        },
+        {**_NETWORK, "expression": expression, "chart_type": "column", "group_by": group_by},
     )
 
     # Assert
@@ -534,6 +536,11 @@ def test_show_chart_still_charts_an_input_of_a_network_that_holds_a_dimension(
     # Assert
     assert chart["values"]["results_run_id"] is None
     assert [series["values"] for series in chart["values"]["series"]] == [[10.0, 5.0]]
+    assert chart["notes"] == [
+        "the network holds the dimension 'scenario', and this chart shows the value stored "
+        "under each attribute's own name; a value one label holds of its own, such as that "
+        "of one stochastic scenario, is not charted"
+    ]
 
 
 def test_show_chart_still_charts_a_result_of_a_network_with_no_dimension(
@@ -558,6 +565,7 @@ def test_show_chart_still_charts_a_result_of_a_network_with_no_dimension(
     # Assert
     assert chart["values"]["expression"] == "Generator.p"
     assert chart["values"]["series"]
+    assert chart["notes"] == []
 
 
 def test_write_series_writes_a_member_by_its_whole_name(call_tool: CallTool) -> None:
@@ -729,7 +737,8 @@ def test_set_dimensions_refuses_weights_that_the_framework_refuses_and_says_why(
 
     # Assert
     assert refused.is_error
-    assert "dimensions refused" in _text(refused)
+    assert "dimensions refused: scenario.data.weight: " in _text(refused)
+    assert "must sum to 1" in _text(refused)
     assert _read_dimensions() == []
 
 
@@ -829,8 +838,56 @@ def test_remove_labels_refuses_data_left_for_the_labels_that_the_framework_refus
 
     # Assert
     assert refused.is_error
-    assert "dimensions refused" in _text(refused)
+    assert "dimensions refused: scenario.data.weight: " in _text(refused)
+    assert "must sum to 1" in _text(refused)
     assert str(Project.get("aus").get_network_record("grid").version.version_id) == before
+
+
+def test_remove_labels_of_every_label_refuses_data_and_writes_nothing(call_tool: CallTool) -> None:
+    # Arrange
+    before = _save(has_scenarios=True)
+
+    # Act
+    refused = _edit(
+        call_tool,
+        "remove_labels",
+        {"dimension": "scenario", "keys": ["low", "high"], "data": {"weight": [1.0]}},
+    )
+
+    # Assert
+    assert refused.is_error
+    assert "scenario.data: no label of the dimension stays, so it takes no data" in _text(refused)
+    assert str(Project.get("aus").get_network_record("grid").version.version_id) == before
+
+
+def test_remove_labels_saves_the_title_and_the_description_it_is_given(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _save(has_scenarios=True)
+
+    # Act
+    saved = _content(
+        _edit(
+            call_tool,
+            "remove_labels",
+            {
+                "dimension": "scenario",
+                "keys": ["high"],
+                "data": {"weight": [1.0]},
+                "title": "Keep the low case",
+                "description": "The user asked for it.",
+            },
+        )
+    )
+
+    # Assert
+    assert saved["version_title"] == "Keep the low case"
+    version = Project.get("aus").get_network_record("grid").version
+    assert (version.title, version.description) == (
+        "Keep the low case",
+        "The user asked for it.",
+    )
 
 
 def test_the_tools_that_change_dimensions_say_what_they_replace_and_remove(

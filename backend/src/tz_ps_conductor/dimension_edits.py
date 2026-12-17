@@ -13,6 +13,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.dimensions import DimensionProblem, build_label_keys, find_declared_member_name
+from tz_ps_models.errors import InvalidDimensionsError, UnknownDimensionError, UnknownLabelError
 
 from tz_ps_conductor.errors import LabelRemovalProblem
 
@@ -89,6 +90,59 @@ def _build_dimension(sent: DimensionEdit, held_keys: Collection[str]) -> Network
     ]
     data = {name: tuple(values) for name, values in sent.data.items()}
     return NetworkDimension(name=sent.name, labels=tuple(labels), data=data)
+
+
+def build_label_removal(
+    held: Sequence[NetworkDimension],
+    dimension: str,
+    keys: Collection[str],
+    data: Mapping[str, Sequence[float]] | None = None,
+) -> DimensionsEdit:
+    """The edit that removes the labels ``keys`` of ``dimension`` from ``held`` and keeps
+    every other label and dimension as it is. ``data`` replaces the data of ``dimension``;
+    with none, each label that stays keeps its own numbers. Removing every label leaves
+    the dimension out.
+
+    Raises UnknownDimensionError and UnknownLabelError, and InvalidDimensionsError for
+    ``data`` sent when no label stays."""
+    target = next((found for found in held if found.name == dimension), None)
+    if target is None:
+        raise UnknownDimensionError(dimension)
+    unknown = next((key for key in keys if target.find_label(key) is None), None)
+    if unknown is not None:
+        raise UnknownLabelError(dimension, unknown)
+    edits = []
+    for found in held:
+        kept = [
+            index
+            for index, label in enumerate(found.labels)
+            if found is not target or label.key not in keys
+        ]
+        if not kept:
+            if data is not None:
+                raise InvalidDimensionsError(
+                    [
+                        DimensionProblem(
+                            f"{dimension}.data",
+                            "no label of the dimension stays, so it takes no data",
+                        )
+                    ]
+                )
+            continue
+        own = {name: [values[index] for index in kept] for name, values in found.data.items()}
+        edits.append(
+            DimensionEdit(
+                name=found.name,
+                labels=tuple(
+                    LabelEdit(name=found.labels[index].name, key=found.labels[index].key)
+                    for index in kept
+                ),
+                data=data if found is target and data is not None else own,
+            )
+        )
+    return DimensionsEdit(
+        dimensions=tuple(edits), removed_labels=frozenset((dimension, key) for key in keys)
+    )
 
 
 def list_grown_label_counts(

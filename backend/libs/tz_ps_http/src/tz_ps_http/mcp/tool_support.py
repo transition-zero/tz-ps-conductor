@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any, NoReturn, TypedDict, TypeVar, override
@@ -29,7 +29,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId, VersionInfo
-from tz_ps_models.attribute_names import find_member_name
+from tz_ps_models.errors import LabelNamedTwiceError, LabelRequiredError
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
@@ -45,7 +45,6 @@ from tz_ps_conductor.errors import ComponentEditRefusedError
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
 from tz_ps_http.mcp.errors import (
-    LabelNamedTwiceError,
     McpError,
     ResponseTooLargeError,
     StaleVersionError,
@@ -258,17 +257,18 @@ def as_version_id(version_id: str | None) -> VersionId | None:
     return None if version_id is None else VersionId(version_id)
 
 
-def validate_one_label_for_each_dimension(
-    attributes: Iterable[str], coordinates: Mapping[str, str]
-) -> None:
-    """Refuses an attribute that names a label of a dimension ``coordinates`` names too:
-    the read would otherwise look for a member of that member and answer nothing."""
-    for attribute in attributes:
-        member = find_member_name(attribute)
-        named = [] if member is None else [name for name, _ in member.coordinates]
-        twice = next((name for name in named if name in coordinates), None)
-        if twice is not None:
-            raise LabelNamedTwiceError(attribute, twice)
+@contextmanager
+def raise_label_refusals_naming_coordinates() -> Iterator[None]:
+    """For a tool that takes ``coordinates``: the library's refusal names no argument."""
+    try:
+        yield
+    except LabelRequiredError as refused:
+        raise McpError(
+            f"{refused}; pass coordinates, which name one label of each dimension by its "
+            "key, and get_network answers the keys"
+        ) from refused
+    except LabelNamedTwiceError as refused:
+        raise McpError(f"{refused}; name the label in one of the two") from refused
 
 
 def get_declared_type(spellings: ComponentTypeSpellings, type_name: str) -> ComponentType:
