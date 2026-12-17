@@ -1851,41 +1851,41 @@ def find_run_values_blob(
     """As ``find_run_values_sha``, with the name of the tree entry the blob belongs
     under.
 
-    Only the names of the version's own kind are read. A ref of the other name is not
-    the version's: on a version that holds a dimension it would read as rows that name no
-    label."""
+    Only the names of the version's own kind are read. A build before a dimension had
+    names of its own wrote every version under ``RUN_VALUES_FILE``, so that entry or its
+    ref on a version that holds a dimension is not the version's measures: its rows may
+    name no label, and a write beside it goes to the other ref."""
     entries = list_tree_entries(root, commit_sha, reader=reader)
-    held = next(
-        (entry for entry in entries if entry.kind == "blob" and entry.name in _RUN_VALUES_FILES),
-        None,
-    )
-    refs = {
-        name: find_ref_sha(
-            root,
-            build_run_values_ref(commit_sha, names_labels=name == RUN_VALUES_BY_LABEL_FILE),
-            reader=reader,
-        )
-        for name in _RUN_VALUES_FILES
+    held = {
+        entry.name: entry.sha
+        for entry in entries
+        if entry.kind == "blob" and entry.name in _RUN_VALUES_FILES
     }
-    if held is not None:
-        name = held.name
-    elif refs[RUN_VALUES_FILE] is None:
-        # Saves the read of the document: only a ref of the older name can be another
-        # kind's, because every version took that name before a dimension had its own.
-        name = RUN_VALUES_BY_LABEL_FILE
-    else:
+    name = RUN_VALUES_BY_LABEL_FILE
+    # Only the older name can belong to either kind, so only it costs a read of the
+    # version's document.
+    if name not in held and _holds_the_older_name(root, commit_sha, held, reader):
         name = _read_run_values_file_name(root, entries, reader)
-    added = refs[name]
-    if added is not None:
-        return name, added
-    return None if held is None else (name, held.sha)
+    added = find_ref_sha(
+        root,
+        build_run_values_ref(commit_sha, names_labels=name == RUN_VALUES_BY_LABEL_FILE),
+        reader=reader,
+    )
+    found = added or held.get(name)
+    return None if found is None else (name, found)
+
+
+def _holds_the_older_name(
+    root: Path, commit_sha: str, held: Mapping[str, str], reader: GitReader | None
+) -> bool:
+    if RUN_VALUES_FILE in held:
+        return True
+    return find_ref_sha(root, build_run_values_ref(commit_sha), reader=reader) is not None
 
 
 def _read_run_values_file_name(
     root: Path, entries: Sequence[TreeEntry], reader: GitReader | None
 ) -> str:
-    """Read off the version's document, which costs a read of it: for a version whose
-    commit holds no run values and that has a ref of the name every version once took."""
     documents = [
         entry for entry in entries if entry.kind == "blob" and entry.name.endswith(".json")
     ]

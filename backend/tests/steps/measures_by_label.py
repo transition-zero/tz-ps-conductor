@@ -16,7 +16,15 @@ from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_solved_network_writer
 from tz_ps_expressions import StoredFigure, build_figure_key, find_stored_figure
-from tz_ps_models import HandoverKeys, NetworkKey, RunValueKind, VersionId
+from tz_ps_models import (
+    HandoverKeys,
+    NetworkKey,
+    Panel,
+    PanelQuery,
+    RunValueKind,
+    VersionId,
+    ViewContent,
+)
 from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
@@ -36,6 +44,7 @@ from tz_ps_conductor.dependencies import (
     get_measures_retry_token,
     get_object_store,
     get_runner,
+    get_series_staging_space,
     get_warehouse,
 )
 from tz_ps_conductor.measures_backfill import (
@@ -43,6 +52,15 @@ from tz_ps_conductor.measures_backfill import (
     MeasuresBackfill,
     build_measures_retry_token,
 )
+from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
+from tz_ps_conductor.tidy_up_jobs import (
+    _TRIED_AND_UNANSWERED,
+    QUERY_ANSWERS_JOB,
+    MissingAnswer,
+    TidyUpJobs,
+    TidyUpPace,
+)
+from tz_ps_conductor.views import NetworkViews
 
 _TOLERANCE = 1e-6
 
@@ -550,3 +568,54 @@ def label_measures_then_the_current_figure_holds_a_number(
 ) -> None:
     stored = _find_current_figure(scenarios_context, name)
     assert stored is not None and stored.value is not None, stored
+
+
+@then(parsers.parse("the values body answers the one value {value:g}"))
+def label_measures_then_the_one_value(label_reads_response: Response, value: float) -> None:
+    (series,) = label_reads_response.json()["series"]
+    (held,) = series["values"]
+    assert held == pytest.approx(value, rel=_TOLERANCE), series
+
+
+@dataclass
+class AnswersJobContext:
+    missing: MissingAnswer | None = None
+
+
+@pytest.fixture
+def answers_job_context() -> AnswersJobContext:
+    return AnswersJobContext()
+
+
+@given(parsers.re(r"the scenarios network shows a panel of (?P<expression>.+)$"))
+def label_measures_given_a_panel(scenarios_context: ScenariosContext, expression: str) -> None:
+    key = NetworkKey(
+        project=scenarios_context.project_name, name=_network_of(scenarios_context).name
+    )
+    panel = Panel(id="p1", query=PanelQuery(expression=expression), display={})
+    NetworkViews(get_warehouse().views, key).add(
+        ViewContent(name="Overview", display={}, panels=(panel,))
+    )
+
+
+@when("the answers job works the panel out")
+def label_measures_when_the_answers_job_runs(answers_job_context: AnswersJobContext) -> None:
+    job = TidyUpJobs(
+        Project.build_factory(get_warehouse(), get_series_staging_space()),
+        ReadBudget(ReadLimits().budget_bytes),
+        TidyUpPace(),
+    )
+    answers_job_context.missing = job.find_next_missing_answer()
+    assert answers_job_context.missing is not None
+    job.clear_the_walk()
+    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
+
+
+@then("the panel is stored as tried and holds no answer")
+def label_measures_then_the_panel_is_tried(answers_job_context: AnswersJobContext) -> None:
+    missing = answers_job_context.missing
+    assert missing is not None
+    held = get_warehouse().networks.find_query_answer(
+        missing.key, missing.digest, version_id=missing.version_id
+    )
+    assert held == _TRIED_AND_UNANSWERED, held

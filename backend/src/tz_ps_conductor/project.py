@@ -150,6 +150,7 @@ from tz_ps_conductor.derived_value_results import (
     build_reference_preview,
     build_stored_version_values,
     read_version_series,
+    validate_formulas_name_their_labels,
 )
 from tz_ps_conductor.dimension_edits import (
     DimensionsCheck,
@@ -1149,7 +1150,9 @@ class Project:
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
-        InvalidValueQueryError for a query the network refuses, QueryTooLargeError,
+        InvalidValueQueryError for a query the network refuses, LabelRequiredError for a
+        formula that reads a result or a measure of a network that holds a dimension and
+        names no label of it, QueryTooLargeError,
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
@@ -1160,6 +1163,7 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
+        validate_formulas_name_their_labels(query.expressions or (query.expression,), values)
         planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
         )

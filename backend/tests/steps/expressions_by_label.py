@@ -10,11 +10,8 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     ConstraintCheckError,
     DerivedValue,
-    NetworkKey,
-    Panel,
     PanelQuery,
     RunValuesQuery,
-    ViewContent,
 )
 from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.grouped_values import build_value_query
@@ -22,16 +19,7 @@ from tz_ps_models.grouped_values import build_value_query
 from tests.steps.network_dimensions import ScenariosContext, _network_of
 from tests.steps.pypsa_stochastic_solve import StochasticSolveContext, _run_of, _solved_of
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_runner, get_series_staging_space, get_warehouse
-from tz_ps_conductor.read_limits import ReadBudget, ReadLimits
-from tz_ps_conductor.tidy_up_jobs import (
-    _TRIED_AND_UNANSWERED,
-    QUERY_ANSWERS_JOB,
-    MissingAnswer,
-    TidyUpJobs,
-    TidyUpPace,
-)
-from tz_ps_conductor.views import NetworkViews
+from tz_ps_conductor.dependencies import get_runner
 
 _TOLERANCE = 1e-6
 
@@ -40,8 +28,6 @@ _TOLERANCE = 1e-6
 class LabelExpressionsContext:
     total: float | None = None
     refusal: Exception | None = None
-    panel: Panel | None = None
-    missing: MissingAnswer | None = None
 
 
 @pytest.fixture
@@ -173,70 +159,23 @@ def label_expressions_then_the_library_refuses_the_formula(
 
 
 @then(parsers.parse("the values body answers the mean over time {value:g}"))
-@then(parsers.parse("the values body answers the one value {value:g}"))
 def label_expressions_then_the_values_total(label_reads_response: Response, value: float) -> None:
     (series,) = label_reads_response.json()["series"]
     (held,) = series["values"]
     assert held == pytest.approx(value, rel=_TOLERANCE), series
 
 
-@given(parsers.re(r"the scenarios network shows a panel of (?P<expression>.+)$"))
-def label_expressions_given_a_panel(
-    scenarios_context: ScenariosContext,
-    label_expressions_context: LabelExpressionsContext,
-    expression: str,
-) -> None:
-    key = NetworkKey(
-        project=scenarios_context.project_name, name=_network_of(scenarios_context).name
-    )
-    panel = Panel(id="p1", query=PanelQuery(expression=expression), display={})
-    NetworkViews(get_warehouse().views, key).add(
-        ViewContent(name="Overview", display={}, panels=(panel,))
-    )
-    label_expressions_context.panel = panel
-
-
-@when("the answers job works the panel out")
-def label_expressions_when_the_answers_job_runs(
-    label_expressions_context: LabelExpressionsContext,
-) -> None:
-    job = TidyUpJobs(
-        Project.build_factory(get_warehouse(), get_series_staging_space()),
-        ReadBudget(ReadLimits().budget_bytes),
-        TidyUpPace(),
-    )
-    label_expressions_context.missing = job.find_next_missing_answer()
-    assert label_expressions_context.missing is not None
-    job.clear_the_walk()
-    assert job.run_scheduled_job(QUERY_ANSWERS_JOB) is True
-
-
-@then("the panel is stored as tried and holds no answer")
-def label_expressions_then_the_panel_is_tried(
-    label_expressions_context: LabelExpressionsContext,
-) -> None:
-    missing = label_expressions_context.missing
-    assert missing is not None
-    held = get_warehouse().networks.find_query_answer(
-        missing.key, missing.digest, version_id=missing.version_id
-    )
-    assert held == _TRIED_AND_UNANSWERED, held
-
-
-@then(parsers.parse("the stored answer of the panel is {value:g}"))
+@then(parsers.re(r"the stored answer of (?P<expression>.+) is (?P<value>[0-9.]+)$"))
 def label_expressions_then_the_stored_answer(
-    scenarios_context: ScenariosContext,
-    label_expressions_context: LabelExpressionsContext,
-    value: float,
+    scenarios_context: ScenariosContext, expression: str, value: str
 ) -> None:
-    panel = label_expressions_context.panel
-    assert panel is not None and panel.query is not None
     project = Project.get(scenarios_context.project_name)
     planned = project.read_value_plan(
-        _network_of(scenarios_context).name, build_value_query(panel.query)
+        _network_of(scenarios_context).name,
+        build_value_query(PanelQuery(expression=expression)),
     )
     stored = project.find_stored_values(planned)
     assert stored is not None
     (series,) = stored.series
     (held,) = series.values
-    assert held == pytest.approx(value, rel=_TOLERANCE), stored
+    assert held == pytest.approx(float(value), rel=_TOLERANCE), stored

@@ -146,6 +146,40 @@ Feature: Measures of one label
       | /results/derived-values:calculate    |
       | /runs/{run}/derived-values:calculate |
 
+  Scenario Outline: A values query whose formula reads a measure of a network with stochastic scenarios is refused
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expression": "<expression>"} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
+
+    Examples:
+      | expression           |
+      | sum(opex(Generator)) |
+      | opex(Generator)      |
+
+  Scenario: A values query of several formulas is refused where one reads a measure of a network with stochastic scenarios
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expressions": ["sum(Generator.capital_cost)", "sum(opex(Generator))"]} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
+
+  Scenario: A values query of inputs alone still answers for a network with stochastic scenarios
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(Generator.capital_cost)"} is sent
+    Then the HTTP request answers 200 as application/json
+    And the values body answers the one value 15
+
+  Scenario: A values query whose formula reads a measure of a network with no dimension answers as before
+    Given the gas price network "plain" with no stochastic scenarios
+    And the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(opex(Generator))"} is sent
+    Then the HTTP request answers 200 as application/json
+    And the values body answers the one value 60.03
+
+  Scenario: The answers job stores no answer for a panel that reads a measure of a network with stochastic scenarios
+    Given the scenarios network is solved
+    And the scenarios network shows a panel of sum(opex(Generator))
+    When the answers job works the panel out
+    Then the panel is stored as tried and holds no answer
+
   Scenario: A figure that reads results is not worked out for a network with stochastic scenarios
     When the scenarios network is solved
     Then the stored figure "curtailment" of the scenarios network holds no value

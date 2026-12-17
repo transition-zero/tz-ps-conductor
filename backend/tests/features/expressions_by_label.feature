@@ -238,10 +238,10 @@ Feature: Formulas of one label
       | low  | 15.0075 |
       | high | 25.0075 |
 
-  Scenario: A values query whose formula reads a result and names no stochastic scenario answers the problem of the formula
+  Scenario: A values query whose formula reads a result and names no stochastic scenario is refused as needing a label
     Given the scenarios network is solved
     When the measures query POST /values:query {"expression": "Generator.p"} is sent
-    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "`scenario`"
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
 
   Scenario Outline: A values query of a measure whose formula names a stochastic scenario answers the measure of that scenario
     Given the scenarios network is solved
@@ -254,24 +254,13 @@ Feature: Formulas of one label
       | low  | 60.03  |
       | high | 100.03 |
 
-  Scenario Outline: A values query of a measure that names no stochastic scenario answers the problem of the formula
-    Given the scenarios network is solved
-    When the measures query POST /values:query {"expression": "<expression>"} is sent
-    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "`scenario`"
-
-    Examples:
-      | expression           |
-      | sum(opex(Generator)) |
-      | opex(Generator)      |
-
-  Scenario: The answers job stores no answer for a panel of a measure that names no stochastic scenario
-    Given the scenarios network is solved
-    And the scenarios network shows a panel of sum(opex(Generator))
-    When the answers job works the panel out
-    Then the panel is stored as tried and holds no answer
-
   Scenario: The answers job stores the measure of the stochastic scenario a panel names
     Given the scenarios network is solved
     And the scenarios network shows a panel of sum(opex(Generator[scenario="high"]))
     When the answers job works the panel out
-    Then the stored answer of the panel is 100.03
+    Then the stored answer of sum(opex(Generator[scenario="high"])) is 100.03
+
+  Scenario: A values query whose formula names two stochastic scenarios answers the problem of the formula
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expression": "Generator[scenario=\"low\"].p + Generator[scenario=\"high\"].p"} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "`scenario`"

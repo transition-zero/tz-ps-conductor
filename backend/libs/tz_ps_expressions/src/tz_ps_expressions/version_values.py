@@ -461,13 +461,19 @@ class VersionValues:
         return Cells(values, is_held, names, types, measure.is_over_time)
 
 
-def _build_unlabelled_error(dimension: str, position: int, end: int) -> ConstraintCheckError:
-    return ConstraintCheckError(
-        f"This network holds a result for each label of `{dimension}`. Name one, as in "
-        f'`Type[{dimension}="…"]`, or send it with the request.',
-        position,
-        end,
-    )
+class UnlabelledReadError(ConstraintCheckError):
+    def __init__(self, dimension: str, position: int, end: int) -> None:
+        super().__init__(
+            f"This network holds a result for each label of `{dimension}`. Name one, as in "
+            f'`Type[{dimension}="…"]`, or send it with the request.',
+            position,
+            end,
+        )
+        self.dimension = dimension
+
+
+def _build_unlabelled_error(dimension: str, position: int, end: int) -> UnlabelledReadError:
+    return UnlabelledReadError(dimension, position, end)
 
 
 def _build_name_filters(component_type: str, names: frozenset[str]) -> dict[str, frozenset[str]]:

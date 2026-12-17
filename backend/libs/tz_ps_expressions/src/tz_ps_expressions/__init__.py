@@ -93,6 +93,7 @@ from tz_ps_expressions.value_source import (
 from tz_ps_expressions.version_values import (
     RunValuesReader,
     SeriesValuesReader,
+    UnlabelledReadError,
     VersionValues,
     build_parsed_version_values,
     build_stepped_inputs,
@@ -144,6 +145,7 @@ __all__ = [
     "StoredFigure",
     "TIME",
     "ValueSource",
+    "UnlabelledReadError",
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",

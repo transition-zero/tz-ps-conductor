@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -22,6 +22,7 @@ from tz_ps_expressions import (
     ParsedConstraint,
     RunValuesReader,
     Sense,
+    UnlabelledReadError,
     VersionValues,
     build_constraint_shape,
     build_derived_shape,
@@ -51,6 +52,7 @@ from tz_ps_models import (
     ValueKind,
 )
 from tz_ps_models.attribute_names import find_member_name
+from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -121,6 +123,24 @@ def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValu
         f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
         "cannot be read from it"
     )
+
+
+def validate_formulas_name_their_labels(
+    formulas: Iterable[str], values: VersionValues | None
+) -> None:
+    """Raises LabelRequiredError where a formula reads a result or a measure of a network
+    that holds a dimension and names no label of it. Such a network holds each of them
+    once for each label and none under no label, so the formula would answer 0 as if it
+    had read one. Every other problem of a formula is left for its plan to report."""
+    if values is None:
+        return
+    for formula in formulas:
+        try:
+            values.build_at_labels_of(parse_derived_value(formula))
+        except UnlabelledReadError as unlabelled:
+            raise LabelRequiredError(None, unlabelled.dimension) from None
+        except (ConstraintSyntaxError, ConstraintCheckError):
+            continue
 
 
 def build_derived_value_results(
