@@ -273,6 +273,15 @@ class EditNotes:
                 pins[pin.step_id, slot] = replace(pin, slot=slot)
         self.pins = pins
 
+    def has_unstated_input(self, graph: WorkflowGraph, step: Step) -> bool:
+        """Whether what flows into the call, or the input that the edit wrote out for it, feeds
+        a parameter that took nothing from the call before the edit, while no operation states
+        that input."""
+        return step.step_id in self.unstated_inputs and (
+            is_read_by_position(graph, step)
+            or (step.step_id, NodeSlot(SlotField.INPUT)) in self.pins
+        )
+
     def discard_pins(self, reads: Iterable[NodeRead]) -> None:
         for read in reads:
             self.pins.pop(read, None)
@@ -431,7 +440,7 @@ class GraphEditor:
                 continue
             arguments = dict(call.arguments)
             above = find_input_above(self.graph, get_place(self.graph, step_id))
-            if arguments.get(taken.name, above) != above or above is None:
+            if above is None or arguments.get(taken.name) != above:
                 continue
             del arguments[taken.name]
             self._set_step(step_id, replace(call, arguments=tuple(arguments.items())))
@@ -764,8 +773,7 @@ class GraphEditor:
         """Called while the node stands at the place. What it reads by name from a node that
         the edit removed is what that node read, where it means the same here. A node that an
         update made to read itself, also through another, took nothing."""
-        if step.step_id in self.notes.unstated_inputs and is_read_by_position(self.graph, step):
-            # What flows in feeds a parameter that took nothing from the call before the edit.
+        if self.notes.has_unstated_input(self.graph, step):
             return TakenFlow(None, is_undecided=True)
         taken = find_taken_flow(self.graph, self.notes.bridges, step)
         scope = self._build_scope(place.block)

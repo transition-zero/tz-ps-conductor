@@ -2409,3 +2409,66 @@ def test_a_dropped_value_names_the_parameter_as_it_was_before_the_edit(
 
 def _build_removal(node_id: str) -> dict[str, Any]:
     return {"op": "remove_node", "id": node_id}
+
+
+def _build_kept_add(node_id: str, **position: str) -> dict[str, Any]:
+    node = _build_cost_node(node_id)
+    return {"op": "add_node", "node": node, "position": position, "readers": "keep"}
+
+
+def test_a_removed_call_kept_below_a_new_node_hands_on_no_network_a_new_parameter_took(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    stored = _store(_build_chain(_build_net_cost_body()))
+    change = [
+        _update_function(parameters=[_FRESH, _NET, _COST]),
+        _build_kept_add("new", before="first"),
+        _build_removal("first"),
+    ]
+
+    # Act
+    refused = _edit(call_tool, stored, *change)
+
+    # Assert
+    assert "'save'" in _read_refusal(refused)
+    state = _update("save", set={"input": _build_read("mid")})
+    answer = _read_answer(_edit(call_tool, stored, *change, state))
+    assert _get_node(answer["form"]["steps"], "save")["input"] == _build_read("mid")
+
+
+def test_a_call_kept_below_a_new_node_is_refused_when_its_new_function_gains_a_network(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    scalar = FunctionBody().add_parameter("cost", float, default=10.0).set_result(Var("cost"))
+    stored = _store(
+        Workflow(_NAME)
+        .add_network_variable("base", framework="pypsa")
+        .add_function("top-up", _build_net_cost_body())
+        .add_function("spare", scalar)
+        .add_step("load", load, Var("base"))
+        .add_step("mid", set_marginal_cost, generator="coal", cost_per_mwh=1.0)
+        .add_call("first", "top-up")
+        .add_step("save", save, Output("mid"), as_new_version_of=Var("base"))
+    )
+    change = [
+        _build_kept_add("new", after="mid"),
+        _update("first", set={"function": "spare"}),
+        {"op": "update_function", "name": "spare", "parameters": [_FRESH, _COST]},
+    ]
+
+    # Act
+    refused = _edit(call_tool, stored, *change)
+
+    # Assert
+    assert _read_refusal(refused).startswith(
+        "the node 'first' would give 'new' to the parameter 'fresh' of the function 'spare'"
+    )
+    assert "set or clear the input of 'first'" in _read_text(refused)
+    state = _update("first", set={"input": _build_read("new")})
+    answer = _read_answer(_edit(call_tool, stored, *change, state))
+    assert "input" not in _get_node(answer["form"]["steps"], "first")
+    assert answer["rewired"] == [
+        {"node": "first", "read": "input", "was": _build_read("mid"), "now": _build_read("new")}
+    ]

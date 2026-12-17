@@ -24,7 +24,7 @@ from tz_ps_workflow._read_sources import (
     build_sources,
     build_value_sources,
 )
-from tz_ps_workflow._reader_pins import is_given_by_place, is_read_by_position
+from tz_ps_workflow._reader_pins import is_given_by_place
 from tz_ps_workflow._reference_names import Names
 from tz_ps_workflow._references import Var
 from tz_ps_workflow._slots_now import build_reads_before
@@ -204,12 +204,11 @@ def _validate_no_input_taken_unasked(
     """Another parameter can take what flows into a call, also into one that an operation names
     for something else."""
     for step in iterate_graph_steps(graph):
-        if not isinstance(step, CallStep) or step.step_id not in notes.unstated_inputs:
+        if not isinstance(step, CallStep) or not notes.has_unstated_input(graph, step):
             continue
         slot = OwnedSlot(step.step_id, NodeSlot(SlotField.INPUT))
         reads = now.get(slot, ())
-        is_flowing = is_read_by_position(graph, step) or (slot.owner, slot.slot) in notes.pins
-        if not reads or not is_flowing:
+        if not reads:
             continue
         if reads == was.get(slot) and _is_same_input_parameter(step, graph, notes, names):
             continue
@@ -234,17 +233,11 @@ def _is_same_input_parameter(
     before = next(
         (step for step in iterate_graph_steps(notes.before) if step.step_id == original), None
     )
-    function = (
-        None
-        if not isinstance(before, CallStep)
-        else get_function_named(notes.before, before.function_name)
-    )
-    taken = None if function is None else find_call_input_parameter(function)
-    if (
-        function is None
-        or taken is None
-        or names.functions.get(function.name) != call.function_name
-    ):
+    if not isinstance(before, CallStep):
+        return False
+    function = get_function_named(notes.before, before.function_name)
+    taken = find_call_input_parameter(function)
+    if taken is None or names.functions.get(function.name) != call.function_name:
         return False
     taken_now = find_call_input_parameter(get_function_named(graph, call.function_name))
     return taken_now is not None and (
