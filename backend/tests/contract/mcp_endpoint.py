@@ -19,7 +19,7 @@ from tz_ps_http.mcp import (
     McpSettings,
 )
 from tz_ps_http.mcp import server as mcp_server
-from tz_ps_models import Framework
+from tz_ps_models import Framework, NetworkModel
 from tz_ps_testing.paths import BACKEND
 
 from tz_ps_conductor import Project
@@ -136,7 +136,42 @@ def test_create_network_takes_any_framework_the_server_registers(
     assert created["framework"].casefold() == "stubbed"
 
 
+def test_a_tool_refuses_a_network_that_needs_a_feature_the_server_lacks_by_name(
+    register_stub_framework: Callable[[str], Framework], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    register_stub_framework("Stubbed")
+    with TestClient(build_app(mcp=_SETTINGS), base_url=_LOOPBACK) as client:
+        _call_tool(client, "create_project", {"name": "iberia"})
+        with monkeypatch.context() as newer_build:
+            newer_build.setattr(NetworkModel, "requires", property(lambda self: ("attachments",)))
+            _call_tool(
+                client,
+                "create_network",
+                {"project": "iberia", "name": "zonal", "framework": "Stubbed"},
+            )
+
+        # Act
+        refused = _read_tool_result(
+            client, "copy_network", {"project": "iberia", "name": "zonal", "to_name": "copy"}
+        )
+
+    # Assert
+    assert refused["isError"], refused
+    [content] = refused["content"]
+    assert (
+        "network 'iberia/zonal' needs the feature 'attachments', which this version of "
+        "Conductor does not have"
+    ) in content["text"]
+
+
 def _call_tool(client: TestClient, name: str, arguments: dict[str, Any]) -> Any:
+    result = _read_tool_result(client, name, arguments)
+    assert not result["isError"], result
+    return result["structuredContent"]
+
+
+def _read_tool_result(client: TestClient, name: str, arguments: dict[str, Any]) -> Any:
     response = client.post(
         "/api/mcp",
         json={
@@ -148,9 +183,7 @@ def _call_tool(client: TestClient, name: str, arguments: dict[str, Any]) -> Any:
         headers={"accept": _ACCEPT},
     )
     assert response.status_code == 200, response.text
-    result = _read_event_data(response.text)["result"]
-    assert not result["isError"], result
-    return result["structuredContent"]
+    return _read_event_data(response.text)["result"]
 
 
 def _read_event_data(stream: str) -> Any:

@@ -360,6 +360,31 @@ class InvalidDimensionsError(ModelsError):
         return (type(self), (self.problems,))
 
 
+class UnknownFeatureError(ModelsError):
+    """A stored network needs a document feature this build does not know."""
+
+    def __init__(self, features: Iterable[str], network: str) -> None:
+        self.features = tuple(features)
+        self.network = network
+        if not self.features:
+            raise ValueError("an UnknownFeatureError needs at least one feature")
+        quoted = [repr(feature) for feature in self.features]
+        named = (
+            f"the feature {quoted[0]}"
+            if len(quoted) == 1
+            else f"the features {', '.join(quoted[:-1])} and {quoted[-1]}"
+        )
+        super().__init__(
+            f"network {network!r} needs {named}, which this version of Conductor does not "
+            "have. Open it with a newer version."
+        )
+
+    # Exception rebuilds itself from ``args``, which holds the message, not what the
+    # constructor takes.
+    def __reduce__(self) -> tuple[type[UnknownFeatureError], tuple[tuple[str, ...], str]]:
+        return (type(self), (self.features, self.network))
+
+
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:
     where = "" if problem.position is None else f" (at position {problem.position})"
     return f"{problem.name!r} {problem.message}{where}"

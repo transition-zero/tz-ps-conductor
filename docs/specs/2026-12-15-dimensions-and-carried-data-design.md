@@ -899,7 +899,12 @@ An app released before this work reads measures from the file without loading th
 
 #### 4.3 Features a reader needs
 
-- `NetworkModel` checks `requires` against the features this build knows, and raises a designed error for an unknown one.
+- `NetworkModel` checks `requires` against the features this build knows. `NetworkModel.model_validate` is the entry point for a stored document, and every warehouse and parser uses it. It raises `UnknownFeatureError` (`tz_ps_models/errors.py`, under `ModelsError`) for an unknown feature. The message names the network and each unknown feature.
+- A direct call of the constructor, or of `model_validate_json`, reports an unknown feature as a validation error whose message names the feature. No code builds a network from a stored document through those two entry points.
+- The check runs only where Conductor builds a `NetworkModel`. In `model_validate` it runs before the model's other checks, so a document with a key this build does not know gets this refusal and not a validation report. A warehouse passes the error on and does not report a corrupt record.
+- When the git warehouse starts, it imports each record of the non-versioned warehouse that it does not hold yet. A record it cannot load stops that import for the records after it. A refused record stops it as a corrupt record does today.
+- A read that builds no model still answers for such a network: the record, the version list, a series read. A write that builds no model still adds a version, and the new version keeps the list.
+- A `requires` that is not a list of names is a corrupt record, as any other malformed document.
 - `read_input_document` in `backend/libs/tz_ps_solver_support/src/tz_ps_solver_support/_input_document.py` checks `requires` against the framework's `supported_features`, and fails the run as invalid with the feature's name.
 - The submit path makes the same check first, so the modeller learns before a process starts.
 
@@ -982,6 +987,7 @@ The HTTP contract tests cover each row above. One test for each Python and CSV p
 
 - A refusal about stored state is an `Inconsistency`, so it reaches the client as the existing problem `invalid-network-values`, located at the component and attribute.
 - A refusal about the request gets its own exception type and slug in `PROBLEM_BY_ERROR` (`backend/libs/tz_ps_http/src/tz_ps_http/problems.py`), listed on its routes with `build_problem_responses`. The design needs four: unknown dimension, unknown label, label required, label limit.
+- A network that needs a feature this server lacks is `UnknownFeatureError`, answered as 501 with the problem `network-feature-unknown`. `detail` names each such feature. The status is 501 because this server cannot do what the request asks, as with `network-rename-not-supported` and `measures-not-kept`. The contract lists it on each route that builds the network.
 
 #### 6.5 Tests that already guard this
 

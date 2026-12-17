@@ -29,6 +29,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.constraints import normalise_constraints
 from tz_ps_models.derived_values import normalise_derived_values
+from tz_ps_models.features import REQUIRES_KEY
 from tz_ps_models.snapshot_weightings import (
     build_kept_snapshot_weightings,
     normalise_snapshot_weightings,
@@ -197,6 +198,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         derived_values=tuple(document.get("derived_values") or ()),
         snapshot_weightings=document.get("snapshot_weightings") or None,
         dimensions=document.get("dimensions") or None,
+        requires=document.get(REQUIRES_KEY) or None,
     )
 
 
@@ -284,6 +286,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         derived_values=tuple(parent.row.derived_values),
         snapshot_weightings=parent.row.snapshot_weightings,
         dimensions=parent.row.dimensions,
+        requires=parent.row.requires,
     )
 
 

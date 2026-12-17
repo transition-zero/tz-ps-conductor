@@ -44,6 +44,7 @@ from tz_ps_models import (
     MethodNotApplicableError,
     UnknownAttributeError,
     UnknownComponentTypeError,
+    UnknownFeatureError,
     UnknownFrameworkError,
     UnknownMethodError,
     ValueCountError,
@@ -797,6 +798,9 @@ PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    UnknownFeatureError: Problem(
+        501, "network-feature-unknown", "Network needs a feature this server lacks"
+    ),
     MisindexedValuesError: Problem(500, "stored-values-misindexed", "Stored values are misindexed"),
     QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
     InvalidValueQueryError: Problem(

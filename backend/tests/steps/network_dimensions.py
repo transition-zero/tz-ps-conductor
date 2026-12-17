@@ -19,10 +19,12 @@ from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
 _ERRORS: dict[str, type[Exception]] = {
+    "AttributeError": AttributeError,
     "InvalidDimensionsError": models_errors.InvalidDimensionsError,
     "InvalidNetworkValuesError": models_errors.InvalidNetworkValuesError,
     "MethodNotApplicableError": models_errors.MethodNotApplicableError,
     "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
+    "UnknownFeatureError": models_errors.UnknownFeatureError,
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,
     "VersionConflictError": warehouse_errors.VersionConflictError,

@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tz_ps_models import ComponentKey, ObjectKey
+import pytest
+from tz_ps_models import ComponentKey, ObjectKey, UnknownFeatureError
 from tz_ps_ports import NetworkHandover
 from tz_ps_solver_support import read_input_document
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -74,3 +75,10 @@ def test_a_field_the_solver_does_not_know_is_dropped() -> None:
     assert generator is not None
     assert [parameter.attribute for parameter in generator.parameters] == ["marginal_cost"]
     assert generator.parameters[0].values == (10.0,)
+
+
+def test_a_document_that_needs_a_feature_the_build_lacks_is_refused_by_name() -> None:
+    document = {**_document([]), "requires": ["dimensions", "attachments"]}
+
+    with pytest.raises(UnknownFeatureError, match="needs the feature 'attachments'"):
+        read_input_document(_handover_of(document))

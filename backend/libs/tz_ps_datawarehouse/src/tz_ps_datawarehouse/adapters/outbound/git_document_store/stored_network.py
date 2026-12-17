@@ -19,6 +19,7 @@ from tz_ps_models import (
     NetworkStatus,
     NetworkSummary,
     SeriesIdentity,
+    UnknownFeatureError,
     VersionId,
     VersionInfo,
 )
@@ -191,6 +192,8 @@ class StoredNetwork:
             with record_lock(path):
                 raw = json.loads(path.read_text(encoding="utf-8"))
             return StoredNetwork.from_json(raw, path, limits)
+        except UnknownFeatureError:
+            raise
         except (KeyError, TypeError, ValueError) as unreadable:
             raise CorruptRecordError(path) from unreadable
 

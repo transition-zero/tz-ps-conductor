@@ -6174,7 +6174,10 @@ paths:
         '501':
           description: |
             This server's warehouse cannot rename a network
-            (`/problems/network-rename-not-supported`). Nothing was renamed.
+            (`/problems/network-rename-not-supported`), and nothing was renamed. Or
+            the network needs a feature this server lacks
+            (`/problems/network-feature-unknown`), `detail` names each such feature,
+            and nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6423,6 +6426,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -6510,6 +6521,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6631,6 +6650,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -6709,6 +6736,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6791,6 +6826,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -6860,6 +6903,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot read its storage.
           content:
@@ -6906,6 +6957,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6974,6 +7033,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7345,7 +7412,9 @@ paths:
         '501':
           description: |
             The formula reads a measure and this server keeps none
-            (`/problems/measures-not-kept`).
+            (`/problems/measures-not-kept`). Or the network needs a feature this
+            server lacks (`/problems/network-feature-unknown`), and `detail` names
+            each such feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -7426,6 +7495,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8390,6 +8467,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot read its storage.
           content:
@@ -8575,6 +8660,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -8627,6 +8720,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/results/derived-values:
     parameters:
@@ -8669,6 +8770,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -8728,6 +8837,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9449,6 +9566,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -9540,6 +9665,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -9621,6 +9754,14 @@ paths:
             The network's framework is not registered in this deployment.
             The network already holds a required reference, elsewhere, that
             names no component (`/problems/invalid-network-values`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10181,6 +10322,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/networks/{name}/runs:
     parameters:
@@ -10268,6 +10417,14 @@ paths:
             `/problems/invalid-snapshot-weightings`, with one `errors` entry for each
             such snapshot, up to 20, located as `<weighting>[<index>]` from 0 and
             naming the snapshot's label.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10452,6 +10609,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /runs/{id}/derived-values:
     parameters:
@@ -10489,6 +10654,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10544,6 +10717,14 @@ paths:
           description: |
             The version stores values a formula cannot read, such as a series that
             holds one timestep twice (`/problems/stored-values-misindexed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network that holds the run's results needs a feature this server
+            lacks (`/problems/network-feature-unknown`). `detail` names each such
+            feature.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

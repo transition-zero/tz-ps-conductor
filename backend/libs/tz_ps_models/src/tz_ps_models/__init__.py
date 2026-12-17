@@ -82,6 +82,7 @@ from tz_ps_models.errors import (
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
+    UnknownFeatureError,
     UnknownFrameworkError,
     UnknownMethodError,
     UnpinnedNetworkError,
@@ -106,6 +107,7 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
+from tz_ps_models.features import KNOWN_FEATURES
 from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
@@ -458,6 +460,7 @@ __all__ = [
     "GroupOrderError",
     "UndeclarableFigureError",
     "Inconsistency",
+    "KNOWN_FEATURES",
     "InvalidComponentSelectionError",
     "InvalidTimestepWindowError",
     "InvalidConstraintsError",
@@ -488,6 +491,7 @@ __all__ = [
     "TimestepGapsWarning",
     "UnscaledInvestmentWarning",
     "UndeclaredComponentWarning",
+    "UnknownFeatureError",
     "UnknownFrameworkError",
     "ConstraintCheckError",
     "ConstraintError",
