@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from functools import partial
-from typing import cast
+from typing import NamedTuple, cast, overload
 
 import numpy as np
 import pandas as pd
 import pypsa
-from tz_ps_models import RUN_VALUES_COLUMNS, Measure, RunValueKind
+from tz_ps_models import RUN_VALUES_COLUMNS, Measure, RunValueKind, build_coordinates_text
 from tz_ps_pypsa.measures import MEASURES
+from tz_ps_pypsa.stochastic_scenarios import SCENARIO
 
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
 
@@ -25,6 +26,8 @@ _BUS_TYPE = "Bus"
 _LOAD_WEIGHTED_PRICE = "load_weighted_price"
 
 _IDENTITY_COLUMNS = ("component_type", "component_name", "bus")
+
+_COORDINATES = "coordinates"
 
 _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
@@ -76,7 +79,9 @@ price at its near bus times what it takes, which is the price difference times i
 
 
 def build_measure_values(
-    network: pypsa.Network, names: Collection[str] | None = None
+    network: pypsa.Network,
+    names: Collection[str] | None = None,
+    scenarios: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     """One row per measure, component, bus and timestep, and one more per measure,
     component and bus holding its total over the horizon, in ``RUN_VALUES_COLUMNS``.
@@ -87,17 +92,26 @@ def build_measure_values(
     a zero.
 
     ``names`` keeps the measures named, and every one PyPSA provides by default.
+
+    ``scenarios`` holds each label's key by the name PyPSA knows its scenario under, for a
+    network that holds stochastic scenarios. PyPSA then gives each statistic once for each
+    scenario, not weighted by its probability, and each scenario's rows name its label in
+    ``coordinates``. No row holds a value over the scenarios.
     """
     measures = [measure for measure in MEASURES if names is None or measure.name in names]
     name_dtype = pd.CategoricalDtype([measure.name for measure in measures])
+    labels = [
+        _Label(scenario, build_coordinates_text({SCENARIO: key}))
+        for scenario, key in (scenarios or {}).items()
+    ] or [_Label(None, None)]
     frames = [
         frame
         for measure in measures
-        for frame in _build_measure_frames(network, measure, name_dtype)
+        for frame in _build_measure_frames(network, measure, name_dtype, labels)
     ]
     if not frames:
         return pd.DataFrame(columns=list(RUN_VALUES_COLUMNS))
-    for column in _IDENTITY_COLUMNS:
+    for column in (*_IDENTITY_COLUMNS, _COORDINATES):
         shared = pd.CategoricalDtype(
             pd.Index(
                 [category for frame in frames for category in frame[column].cat.categories]
@@ -112,11 +126,34 @@ def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
     return tuple(measure.name for measure in MEASURES if names is None or measure.name in names)
 
 
+class _Label(NamedTuple):
+    scenario: str | None
+    """The name PyPSA knows the scenario under, and None for a network that holds none."""
+    coordinates: str | None
+
+
+@overload
+def _find_rows(rows: pd.Series, label: _Label) -> pd.Series: ...
+@overload
+def _find_rows(rows: pd.DataFrame, label: _Label) -> pd.DataFrame: ...
+def _find_rows(rows: pd.Series | pd.DataFrame, label: _Label) -> pd.Series | pd.DataFrame:
+    if label.scenario is None:
+        return rows
+    # A mask, not ``xs``: a scenario with no row of a statistic, as a network with no load
+    # has no price, is no fault.
+    held = rows.index.get_level_values(SCENARIO) == label.scenario
+    return rows.loc[held].droplevel(SCENARIO)
+
+
 def _build_measure_frames(
-    network: pypsa.Network, measure: Measure, names: pd.CategoricalDtype
+    network: pypsa.Network, measure: Measure, names: pd.CategoricalDtype, labels: list[_Label]
 ) -> list[pd.DataFrame]:
     if measure.name == _LOAD_WEIGHTED_PRICE:
-        return [_build_total_rows(measure.name, names, _read_load_weighted_prices(network))]
+        prices = _read_load_weighted_prices(network)
+        return [
+            _build_total_rows(measure.name, names, _find_rows(prices, label), label.coordinates)
+            for label in labels
+        ]
     if measure.name in _STORAGE_STATISTICS:
         statistic = partial(
             getattr(network.statistics, _STORAGE_STATISTICS[measure.name]), storage=True
@@ -137,7 +174,10 @@ def _build_measure_frames(
         )
     if totals.empty:
         return []
-    frames = [_build_total_rows(measure.name, names, totals)]
+    frames = [
+        _build_total_rows(measure.name, names, _find_rows(totals, label), label.coordinates)
+        for label in labels
+    ]
     if measure.is_over_time:
         over_time = _build_contributions(network, measure.name, statistic)
         kept = (
@@ -145,7 +185,10 @@ def _build_measure_frames(
             .reindex(index=totals.index, columns=network.snapshots)
             .fillna(0.0)
         )
-        frames.append(_build_timestep_rows(measure.name, names, kept))
+        frames.extend(
+            _build_timestep_rows(measure.name, names, _find_rows(kept, label), label.coordinates)
+            for label in labels
+        )
     return frames
 
 
@@ -171,10 +214,14 @@ def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiI
 def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
     """``prices`` groups by bus only, so each bus gets the index of the other totals."""
     prices = network.statistics.prices(weighting="load", round=0).dropna()
-    buses = prices.index.astype(str)
-    index = pd.MultiIndex.from_arrays(
-        [[_BUS_TYPE] * len(buses), buses, buses], names=[_COMPONENT, _NAME, _BUS]
-    )
+    by_scenario = prices.index.nlevels > 1
+    buses = (prices.index.get_level_values(_NAME) if by_scenario else prices.index).astype(str)
+    arrays = [[_BUS_TYPE] * len(buses), buses, buses]
+    levels = [_COMPONENT, _NAME, _BUS]
+    if by_scenario:
+        arrays.insert(0, prices.index.get_level_values(SCENARIO))
+        levels.insert(0, SCENARIO)
+    index = pd.MultiIndex.from_arrays(arrays, names=levels)
     return pd.Series(prices.to_numpy(dtype=np.float64), index=index)
 
 
@@ -208,7 +255,9 @@ def _build_weighted(
     return over_time.mul(network.snapshot_weightings[weighting], axis=1)
 
 
-def _build_total_rows(name: str, names: pd.CategoricalDtype, totals: pd.Series) -> pd.DataFrame:
+def _build_total_rows(
+    name: str, names: pd.CategoricalDtype, totals: pd.Series, coordinates: str | None
+) -> pd.DataFrame:
     count = len(totals)
     return pd.DataFrame(
         {
@@ -217,12 +266,13 @@ def _build_total_rows(name: str, names: pd.CategoricalDtype, totals: pd.Series) 
             **_build_identity(cast("pd.MultiIndex", totals.index), 1),
             "timestep_index": pd.array([pd.NA] * count, dtype="Int32"),
             "value": totals.to_numpy(dtype=np.float64),
+            _COORDINATES: _build_coordinates(coordinates, count),
         }
     )
 
 
 def _build_timestep_rows(
-    name: str, names: pd.CategoricalDtype, over_time: pd.DataFrame
+    name: str, names: pd.CategoricalDtype, over_time: pd.DataFrame, coordinates: str | None
 ) -> pd.DataFrame:
     """Built from the frame's buffer, so no solved number becomes a Python float."""
     components, timesteps = over_time.shape
@@ -238,6 +288,7 @@ def _build_timestep_rows(
                 np.tile(np.arange(timesteps, dtype=np.int32), components), dtype="Int32"
             ),
             "value": over_time.to_numpy(dtype=np.float64).ravel(),
+            _COORDINATES: _build_coordinates(coordinates, count),
         }
     )
 
@@ -251,6 +302,14 @@ def _build_identity(index: pd.MultiIndex, repeats: int) -> dict[str, pd.Categori
         )
         for column, level in zip(_IDENTITY_COLUMNS, (_COMPONENT, _NAME, _BUS), strict=True)
     }
+
+
+def _build_coordinates(coordinates: str | None, count: int) -> pd.Categorical[str]:
+    if coordinates is None:
+        return pd.Categorical.from_codes(
+            np.full(count, -1, dtype=np.int8), categories=pd.Index([], dtype=str)
+        )
+    return _build_repeated(coordinates, count)
 
 
 def _build_repeated(value: str, count: int) -> pd.Categorical[str]:

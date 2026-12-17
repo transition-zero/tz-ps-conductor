@@ -884,8 +884,9 @@ def _build_solved_handover(
     computed_measures: tuple[str, ...] | None = None,
 ) -> SolvedFixture:
     """The output handover a solve writes, without running one. ``run_values`` are rows
-    in ``run_values_columns``; given, the handover holds a run values object, which names
-    ``computed_measures`` as computed when they are given."""
+    in ``run_values_columns``, and a row shorter than those holds NULL in the rest; given,
+    the handover holds a run values object, which names ``computed_measures`` as computed
+    when they are given."""
     import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
@@ -934,7 +935,8 @@ def _write_run_values(
     connection.execute(f"CREATE TABLE run_values ({declared})")
     if rows:
         connection.executemany(
-            f"INSERT INTO run_values VALUES ({', '.join('?' * len(columns))})", rows
+            f"INSERT INTO run_values VALUES ({', '.join('?' * len(columns))})",
+            [(*row, *[None] * (len(columns) - len(row))) for row in rows],
         )
     metadata = (
         ""

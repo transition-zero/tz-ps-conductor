@@ -1795,6 +1795,7 @@ class MeasureQuery(BaseModel):
     group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
     filters: dict[str, list[str]] = {}
     over_time: bool = False
+    coordinates: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = {}
 
 
 class MeasureRow(BaseModel):

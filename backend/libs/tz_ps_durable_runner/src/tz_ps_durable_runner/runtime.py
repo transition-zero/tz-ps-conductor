@@ -117,7 +117,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = MAX_PARTS_PER_FIRING
 # 31: run_next_part_of_scheduled_job joins, which a process on 30 has not registered.
 # 32: run_scheduled_job records a step before its first part, which a process on 31 matches to
 #     another step. The job re-finds its own work, so a stranded firing costs nothing.
-APPLICATION_VERSION = "32"
+# 33: HandoverKeys, held in the solve request, gains run_values_by_label.
+APPLICATION_VERSION = "33"
 
 _SUFFIX_LENGTH = 8
 

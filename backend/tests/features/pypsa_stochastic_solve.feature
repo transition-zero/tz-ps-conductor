@@ -70,11 +70,6 @@ Feature: Solving a PyPSA network with stochastic scenarios
     Then the solved Generator "peaker" reads p_nom_opt[scenario=low] as 0.5
     And the solved Generator "peaker" reads p_nom_opt[scenario=high] as 0.9
 
-  Scenario: A solve keeps no measures of a network with stochastic scenarios
-    When the scenarios network is solved
-    Then the stochastic solve succeeds with an objective of 139.03
-    And the solved network holds no measures
-
   Scenario: A custom constraint on a network with stochastic scenarios is refused with a message
     Given the scenarios call net.constraints = [{"name": "gas_floor", "expression": "sum(Generator.p_nom) >= 2"}] was made
     When the scenarios call net.solve() is made

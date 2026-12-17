@@ -897,6 +897,8 @@ An app released before this work reads measures from the file without loading th
 - the stored run input. WP1 adds a new version of it to `tz_ps_durable_runner` for this key, and does not wait for WP4. Part 4a later extends the stored run input again for the attachments prefix;
 - a column of `runs` in PostgreSQL, beside `input_run_values_key`. This work did not check what the older app's pages show for a solved network with no measures; section 12.1 makes that a gate.
 
+The key is `run_values_by_label` in the stored document and in `HandoverKeys`. The first three places hold it. The column of `runs` is not added yet: PostgreSQL keeps no measures today, so the column would hold nothing, and it is added with the work that makes PostgreSQL keep measures. Until then a stored run whose input or target is a handover holds no measures key for a network with a value dimension, in PostgreSQL and in SQLite, so a reader of the stored run finds no measures there.
+
 #### 4.3 Features a reader needs
 
 - `NetworkModel` checks `requires` against the features this build knows, and raises a designed error for an unknown one.

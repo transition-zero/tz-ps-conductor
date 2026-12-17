@@ -3,9 +3,21 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import BaseModel, ConfigDict, ValidationError
 from tz_ps_datawarehouse import RunStore
+from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
+    serialize_run_input,
+    serialize_run_target,
+)
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
-from tz_ps_models import FailureReason, HandoverKeys, ObjectKey, Outcome
+from tz_ps_models import (
+    FailureReason,
+    HandoverInput,
+    HandoverKeys,
+    HandoverTarget,
+    ObjectKey,
+    Outcome,
+)
 from tz_ps_ports import ObjectStore
 from tz_ps_runner import HandoverSpace, discard_orphan_handovers
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -175,3 +187,79 @@ def test_an_object_at_the_prefix_itself_names_no_job(handover_writer: SolvedNetw
         stream.write(b"not a job's object")
 
     assert space.list_job_ids() == []
+
+
+class _ReleasedHandoverKeys(BaseModel):
+    """``HandoverKeys`` as an app released before run values by label holds it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    topology: ObjectKey
+    series: ObjectKey
+    run_values: ObjectKey | None = None
+
+
+def _read_as_released(record: HandoverKeys) -> _ReleasedHandoverKeys:
+    return _ReleasedHandoverKeys.model_validate(record.model_dump())
+
+
+class TestTheRunValuesOfANetworkThatHoldsADimension:
+    @pytest.mark.parametrize("built", ["build_output_handover", "build_measures_handover"])
+    def test_an_app_released_before_them_finds_none_in_the_handover(
+        self, space: HandoverSpace, built: str
+    ) -> None:
+        arguments = ("job-7", 1) if built == "build_output_handover" else ("work-7",)
+
+        handover = getattr(space, built)(*arguments, holds_labels=True)
+
+        record = handover.as_record()
+        assert handover.run_values is not None
+        assert record.run_values_by_label is not None
+        assert _read_as_released(record).run_values is None
+
+    @pytest.mark.parametrize("built", ["build_output_handover", "build_measures_handover"])
+    def test_that_app_still_finds_those_of_a_network_with_no_dimension(
+        self, space: HandoverSpace, built: str
+    ) -> None:
+        arguments = ("job-7", 1) if built == "build_output_handover" else ("work-7",)
+
+        record = getattr(space, built)(*arguments).as_record()
+
+        assert record.run_values_by_label is None
+        assert _read_as_released(record).run_values == ObjectKey(
+            f"{record.topology.rsplit('/', 1)[0]}/run_values.parquet"
+        )
+
+    def test_a_handover_recorded_before_the_key_reads_as_holding_none_by_label(self) -> None:
+        recorded = {"topology": "t.json", "series": "s.parquet", "run_values": "r.parquet"}
+
+        keys = HandoverKeys.model_validate(recorded)
+
+        assert keys.run_values == "r.parquet"
+        assert keys.run_values_by_label is None
+
+    def test_a_handover_names_its_run_values_under_one_key(self) -> None:
+        with pytest.raises(ValidationError):
+            HandoverKeys(
+                topology=ObjectKey("t.json"),
+                series=ObjectKey("s.parquet"),
+                run_values=ObjectKey("r.parquet"),
+                run_values_by_label=ObjectKey("l.parquet"),
+            )
+
+    @pytest.mark.parametrize("kind", ["input", "target"])
+    def test_the_stored_run_holds_no_run_values_key_for_that_app_to_read(self, kind: str) -> None:
+        keys = HandoverKeys(
+            topology=ObjectKey("t.json"),
+            series=ObjectKey("s.parquet"),
+            run_values_by_label=ObjectKey("l.parquet"),
+        )
+
+        row = (
+            serialize_run_input(HandoverInput(framework="pypsa", keys=keys))
+            if kind == "input"
+            else serialize_run_target(HandoverTarget(keys=keys))
+        )
+
+        assert row[f"{kind}_run_values_key"] is None
+        assert "l.parquet" not in row.values()

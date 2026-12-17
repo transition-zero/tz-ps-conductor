@@ -4214,6 +4214,7 @@ def query_network_measures(
         retry_token=retry_token,
         framework=record.framework_name,
     )
+    validate_result_labels(body.coordinates, record.dimensions)
     table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
     return build_network_measures(
         held, body, table, framework, status.computing, build_unavailable_measures(status.failed)
@@ -5346,6 +5347,7 @@ def _read_run_measures(
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
+    validate_result_labels(body.coordinates, authored.dimensions)
     table = runner.read_run_values(run_id, build_run_values_query(body))
     return build_run_measures(
         run_id,

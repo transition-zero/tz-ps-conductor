@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import NamedTuple
 
+from tz_ps_models.attribute_names import build_member_name
+
 RUN_VALUES_COLUMNS = (
     "kind",
     "name",
@@ -17,6 +19,7 @@ RUN_VALUES_COLUMNS = (
     "bus",
     "timestep_index",
     "value",
+    "coordinates",
 )
 """One row per single number, in this column order, as ``SERIES_COLUMNS`` is.
 
@@ -30,7 +33,21 @@ the column, because an older app must read a newer file. A component can have on
 place, as a PyPSA branch's supply has one per port, and its rows then sum to its own value.
 ``bus`` is NULL where the writer gave none, and a file written before the column existed
 lacks it.
+
+``coordinates`` names the label of each dimension the row's value is for, as
+``build_coordinates_text`` spells them. A network that holds a dimension holds a set of
+rows for each label, and no reader may add two sets together. It is NULL on a network that
+holds no dimension, and a file written before the column existed lacks it.
 """
+
+
+def build_coordinates_text(coordinates: Mapping[str, str]) -> str | None:
+    """What the ``coordinates`` column holds for ``coordinates``: what a member name holds
+    between its brackets, ``{dimension}={key}`` with a comma between two, and None for
+    none."""
+    if not coordinates:
+        return None
+    return build_member_name("", coordinates)[1:-1]
 
 
 COMPUTED_MEASURES_KEY = "computed_measures"
@@ -97,6 +114,9 @@ class RunValuesQuery:
     group_by: tuple[str, ...] = (COMPONENT_TYPE_KEY, COMPONENT_KEY)
     is_over_time: bool = False
     """Whether each group carries its values per timestep beside its total."""
+    coordinates: Mapping[str, str] = field(default_factory=dict)
+    """The label of each dimension whose rows the read keeps. With none it keeps the rows
+    that name no label, which a network that holds a dimension has none of."""
 
 
 @dataclass(frozen=True)

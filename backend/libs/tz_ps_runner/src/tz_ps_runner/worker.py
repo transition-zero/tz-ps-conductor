@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.renames import find_current_key
+from tz_ps_datawarehouse.solved_network import list_handover_dimension_names
 from tz_ps_models import (
     HAS_RESULTS,
     FailureReason,
@@ -522,7 +523,11 @@ class LocalSolveWorker:
             params=task.params,
             method=run.method,
             input_handover=input_handover,
-            output_handover=self._handover.build_output_handover(task.job_id, task.attempt),
+            output_handover=self._handover.build_output_handover(
+                task.job_id,
+                task.attempt,
+                holds_labels=bool(list_handover_dimension_names(input_handover)),
+            ),
             log=log,
             log_context=build_log_context(),
             cancellation=_JobCancellation(self._lifecycle, task.job_id),

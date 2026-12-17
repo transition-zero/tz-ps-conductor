@@ -66,18 +66,23 @@ class HandoverSpace:
     def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
-    def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
-        prefix = f"{_build_job_prefix(job_id)}/{attempt}/output"
+    def build_output_handover(
+        self, job_id: str, attempt: int, *, holds_labels: bool = False
+    ) -> NetworkHandover:
+        """``holds_labels`` is whether the network solved holds a dimension, which names
+        the run values under ``HandoverKeys.run_values_by_label``."""
         return self._build_handover_under(
-            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+            f"{_build_job_prefix(job_id)}/{attempt}/output", holds_labels=holds_labels
         )
 
-    def build_measures_handover(self, work_id: str) -> NetworkHandover:
+    def build_measures_handover(
+        self, work_id: str, *, holds_labels: bool = False
+    ) -> NetworkHandover:
         """Where a stored version is put to work out its measures. Derived from
-        ``work_id`` alone, so a repeated attempt writes the same objects again."""
-        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}"
+        ``work_id`` alone, so a repeated attempt writes the same objects again.
+        ``holds_labels`` is ``build_output_handover``'s."""
         return self._build_handover_under(
-            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+            f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}", holds_labels=holds_labels
         )
 
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
@@ -141,13 +146,16 @@ class HandoverSpace:
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
     def _build_handover_under(
-        self, prefix: str, run_values: ObjectKey | None = None
+        self, prefix: str, *, holds_labels: bool | None = None
     ) -> NetworkHandover:
+        """With no ``holds_labels``, a handover that names no run values."""
+        run_values = ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
-            run_values=run_values,
+            run_values=run_values if holds_labels is False else None,
+            run_values_by_label=run_values if holds_labels is True else None,
         )
 
 
@@ -182,7 +190,7 @@ def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
     return [
         key
         for keys in _list_handover_keys(input, target)
-        for key in (keys.topology, keys.series, keys.run_values)
+        for key in (keys.topology, keys.series, keys.run_values, keys.run_values_by_label)
         if key is not None
     ]
 

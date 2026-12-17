@@ -5632,6 +5632,17 @@ components:
           description: >-
             Whether a measure that varies over time answers each group's
             values per timestep beside its total.
+        coordinates:
+          type: object
+          additionalProperties: {type: string, minLength: 1}
+          propertyNames: {minLength: 1}
+          default: {}
+          description: >-
+            The key of one label for each dimension the network holds, by the
+            dimension's name. A network that holds a dimension holds one set of
+            measures for each label, and the query reads the set of the labels
+            named. No row is added across labels. A network that holds no
+            dimension takes no coordinate.
 
     NetworkMeasures:
       type: object
@@ -9227,7 +9238,11 @@ paths:
         '422':
           description: >-
             The body is not valid, such as a measure the network's framework does
-            not declare.
+            not declare. On a network that holds a dimension, a query that names no
+            label of it answers `label-required`: name each dimension in
+            `coordinates`. A coordinate that names a dimension the network does not
+            hold answers `unknown-dimension`, and a key its dimension does not hold
+            answers `unknown-label`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -11115,7 +11130,13 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid, such as a measure the run's framework does not declare.
+          description: >-
+            The body is not valid, such as a measure the run's framework does not
+            declare. On a run of a network that holds a dimension, a query that names
+            no label of it answers `label-required`: name each dimension in
+            `coordinates`. A coordinate that names a dimension the network does not
+            hold answers `unknown-dimension`, and a key its dimension does not hold
+            answers `unknown-label`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

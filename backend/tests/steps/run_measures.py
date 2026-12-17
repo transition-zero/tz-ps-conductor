@@ -130,7 +130,7 @@ def _(
     build_output_handover = HandoverSpace.build_output_handover
 
     def build_without_run_values(
-        space: HandoverSpace, job_id: str, attempt: int
+        space: HandoverSpace, job_id: str, attempt: int, **_: Any
     ) -> NetworkHandover:
         record = build_output_handover(space, job_id, attempt).as_record()
         return space.build_handover_from_record(record.model_copy(update={"run_values": None}))

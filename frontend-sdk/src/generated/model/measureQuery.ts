@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { MeasureQueryCoordinates } from './measureQueryCoordinates.ts';
 import type { MeasureQueryFilters } from './measureQueryFilters.ts';
 
 /**
@@ -70,4 +71,6 @@ export interface MeasureQuery {
   filters?: MeasureQueryFilters;
   /** Whether a measure that varies over time answers each group's values per timestep beside its total. */
   over_time?: boolean;
+  /** The key of one label for each dimension the network holds, by the dimension's name. A network that holds a dimension holds one set of measures for each label, and the query reads the set of the labels named. No row is added across labels. A network that holds no dimension takes no coordinate. */
+  coordinates?: MeasureQueryCoordinates;
 }

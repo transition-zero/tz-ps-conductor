@@ -32,6 +32,7 @@ def build_run_values_query(body: MeasureQuery) -> RunValuesQuery:
         filters={key: frozenset(values) for key, values in body.filters.items()},
         group_by=tuple(body.group_by),
         is_over_time=body.over_time,
+        coordinates=body.coordinates,
     )
 
 

@@ -6,9 +6,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from datetime import datetime
-from typing import Annotated, Literal, NamedTuple, cast
+from typing import Annotated, Literal, NamedTuple, Self, cast
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from tz_ps_models.errors import UnpinnedNetworkError
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
@@ -38,6 +38,16 @@ class HandoverKeys(BaseModel):
     topology: ObjectKey
     series: ObjectKey
     run_values: ObjectKey | None = None
+    run_values_by_label: ObjectKey | None = None
+    """In place of ``run_values`` for a network that holds a dimension, whose run values
+    hold a set of rows for each label. An app released before the ``coordinates`` column
+    reads ``run_values`` alone and adds every row, so it must find none here."""
+
+    @model_validator(mode="after")
+    def _validate_one_run_values_key(self) -> Self:
+        if self.run_values is not None and self.run_values_by_label is not None:
+            raise ValueError("a handover names its run values under one key, not both")
+        return self
 
 
 class StoredVersionInput(BaseModel):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Final
 
 from tz_ps_models import FailureReason, NetworkModel
@@ -8,6 +8,7 @@ from tz_ps_ports import SolveError
 from tz_ps_pypsa.stochastic_scenarios import (
     NO_CONSTRAINTS_WITH_STOCHASTIC_SCENARIOS,
     NO_STOCHASTIC_SCENARIOS,
+    find_stochastic_scenarios,
 )
 
 if TYPE_CHECKING:
@@ -19,9 +20,12 @@ SHADOW_PRICES_NOT_REPORTED: Final = (
     "no other shadow price."
 )
 
-_NO_MEASURES: Final = (
-    "This network holds stochastic scenarios, and no measure is worked out for such a network."
-)
+
+def build_scenario_keys(model: NetworkModel) -> Mapping[str, str]:
+    """Each label's key by the name pypsa knows its scenario under, and nothing for a
+    network that holds no stochastic scenarios."""
+    scenarios = find_stochastic_scenarios(model)
+    return {} if scenarios is None else {label.name: label.key for label in scenarios.labels}
 
 
 def validate_no_stochastic_scenarios(network: pypsa.Network) -> None:
@@ -49,8 +53,3 @@ def validate_optimize_of_stochastic_scenarios(
                 "the option and solve again."
             ),
         )
-
-
-def validate_measures_of_stochastic_scenarios(network: pypsa.Network) -> None:
-    if network.has_scenarios:
-        raise SolveError(FailureReason.INVALID, detail=_NO_MEASURES)

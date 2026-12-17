@@ -246,12 +246,18 @@ def test_display_names_with_punctuation_or_that_differ_by_case_alone_solve() -> 
     assert constants[("Generator", "gas", "p_nom_opt[scenario=high]")] == pytest.approx(1.0)
 
 
-def test_a_stochastic_solve_writes_no_measure() -> None:
+def test_a_stochastic_solve_writes_each_measure_once_for_each_scenario() -> None:
     written = _solve(_gas_price_network(), keeps_run_values=True)
 
     with open_connection(written, None) as connection:
-        rows = connection.execute("SELECT * FROM read_parquet('handover://run_values')").fetchall()
-    assert rows == []
+        rows = connection.execute(
+            "SELECT coordinates, sum(value) FROM read_parquet('handover://run_values') "
+            "WHERE name = 'opex' AND timestep_index IS NULL GROUP BY ALL ORDER BY ALL"
+        ).fetchall()
+    assert rows == [
+        ("scenario=high", pytest.approx(100.03)),
+        ("scenario=low", pytest.approx(60.03)),
+    ]
 
 
 def test_a_stochastic_network_with_a_cycle_of_lines_solves() -> None:
@@ -483,7 +489,7 @@ def test_a_ticked_fix_is_refused_as_invalid_before_the_solve(option: str) -> Non
     assert refused.value.reason is FailureReason.INVALID
 
 
-def test_measures_of_a_stochastic_version_are_refused_as_invalid() -> None:
+def test_measures_of_a_stochastic_version_are_written_for_each_scenario() -> None:
     # Arrange
     store = InMemoryObjectStore()
     version = NetworkHandover(
@@ -495,7 +501,12 @@ def test_measures_of_a_stochastic_version_are_refused_as_invalid() -> None:
     write_input_handover(version, _gas_price_network())
     solver = PyPSASolver(SolverDependencies(object_store=store))
 
-    # Act / Assert
-    with pytest.raises(SolveError, match="stochastic scenarios") as refused:
-        solver.write_measures(MeasuresRequest("measures-1", frozenset({"supply"}), version))
-    assert refused.value.reason is FailureReason.INVALID
+    # Act
+    solver.write_measures(MeasuresRequest("measures-1", frozenset({"supply"}), version))
+
+    # Assert
+    with open_connection(version, None) as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT coordinates FROM read_parquet('handover://run_values') ORDER BY ALL"
+        ).fetchall()
+    assert rows == [("scenario=high",), ("scenario=low",)]

@@ -231,7 +231,7 @@ class _WritingSolver:
         )
         frame = pd.DataFrame(
             [
-                (RunValueKind.MEASURE.value, name, kind, component, None, step, value)
+                (RunValueKind.MEASURE.value, name, kind, component, None, step, value, None)
                 for name, kind, component, step, value in self._rows
             ],
             columns=list(RUN_VALUES_COLUMNS),

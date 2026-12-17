@@ -38,6 +38,7 @@ _RUN_VALUE_TYPES = {
     "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
+    "coordinates": "VARCHAR",
 }
 
 _REGISTERED_RUN_VALUES = "solved_run_values"
