@@ -376,3 +376,30 @@ def test_the_instructions_name_no_workspace_when_the_server_writes_none(
     mcp_settings: McpSettings,
 ) -> None:
     assert "Python package" not in (build_mcp_server(mcp_settings).instructions or "")
+
+
+# Claude Code 2.1.312 gives a model this many characters of a server's instructions.
+_CLAUDE_CODE_CHARACTERS = 4096
+
+
+def test_claude_code_shows_the_workspace_and_the_rules_that_no_code_enforces(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    root = Path("/Users/a-modeller-with-a-long-name/tz-ps-conductor")
+    settings = replace(
+        mcp_settings,
+        import_folder=root / "mcp-imports",
+        export_folder=root / "mcp-exports",
+        workspace=Workspace(folder=root / "mcp-workspace", served_url_record=root / "none"),
+    )
+
+    # Act
+    shown = (build_mcp_server(settings).instructions or "")[:_CLAUDE_CODE_CHARACTERS]
+
+    # Assert
+    assert f"{root / 'mcp-workspace'} holds a Python package, conductor" in shown
+    assert "conductor://expressions/examples" in shown
+    assert "Never write a version_id in a reply to the user" in shown
+    assert "Name a version to the user by its version_number and title" in shown
+    assert "before you call one, tell the user what it discards and confirm." in shown
