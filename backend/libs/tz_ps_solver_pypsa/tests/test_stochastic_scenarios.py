@@ -577,4 +577,4 @@ def test_a_load_weighted_price_weights_by_the_load_of_its_own_stochastic_scenari
             "SELECT coordinates, value FROM read_parquet('handover://run_values') "
             "WHERE name = 'load_weighted_price'"
         ).fetchall()
-    assert dict(rows) == pytest.approx({"scenario=low": 455 / 10, "scenario=high": 420 / 12})
+    assert dict(rows) == pytest.approx({"scenario=low": 910 / 10, "scenario=high": 840 / 12})

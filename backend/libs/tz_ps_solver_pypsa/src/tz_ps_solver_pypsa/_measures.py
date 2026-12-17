@@ -25,9 +25,16 @@ _BUS_TYPE = "Bus"
 
 _LOAD_WEIGHTED_PRICE = "load_weighted_price"
 
+_OF_THE_BUS_PRICE = frozenset({_LOAD_WEIGHTED_PRICE, "revenue", "congestion_rent"})
+"""PyPSA holds a stochastic scenario's bus price multiplied by the scenario's probability,
+and each of these is that price times a number that is not, so a scenario's rows are divided
+by its probability. A scenario of no probability has no price to divide, and holds no row."""
+
 _IDENTITY_COLUMNS = ("component_type", "component_name", "bus")
 
 _COORDINATES = "coordinates"
+
+_WEIGHT = "weight"
 
 _GROUPS = [_NAME, _BUS]
 """PyPSA attributes a branch's flow to the bus of each port, so a branch can have a row
@@ -94,16 +101,20 @@ def build_measure_values(
     ``names`` keeps the measures named, and every one PyPSA provides by default.
 
     ``scenarios`` holds each label's key by the name PyPSA knows its scenario under, for a
-    network that holds stochastic scenarios. PyPSA then gives each statistic once for each
-    scenario, not weighted by its probability, and each scenario's rows name its label in
-    ``coordinates``. No row holds a value over the scenarios.
+    network that holds stochastic scenarios. Each scenario's rows name its label in
+    ``coordinates``, and hold its own value, not multiplied by its probability. No row
+    holds a value over the scenarios.
     """
     measures = [measure for measure in MEASURES if names is None or measure.name in names]
     name_dtype = pd.CategoricalDtype([measure.name for measure in measures])
     labels = [
-        _Label(scenario, build_coordinates_text({SCENARIO: key}))
+        _Label(
+            scenario,
+            build_coordinates_text({SCENARIO: key}),
+            float(network.scenario_weightings[_WEIGHT].astype(np.float64)[scenario]),
+        )
         for scenario, key in (scenarios or {}).items()
-    ] or [_Label(None, None)]
+    ] or [_Label(None, None, None)]
     frames = [
         frame
         for measure in measures
@@ -130,28 +141,39 @@ class _Label(NamedTuple):
     scenario: str | None
     """The name PyPSA knows the scenario under, and None for a network that holds none."""
     coordinates: str | None
+    probability: float | None
 
 
 @overload
-def _find_rows(rows: pd.Series, label: _Label) -> pd.Series: ...
+def _find_rows(rows: pd.Series, label: _Label, name: str) -> pd.Series: ...
 @overload
-def _find_rows(rows: pd.DataFrame, label: _Label) -> pd.DataFrame: ...
-def _find_rows(rows: pd.Series | pd.DataFrame, label: _Label) -> pd.Series | pd.DataFrame:
+def _find_rows(rows: pd.DataFrame, label: _Label, name: str) -> pd.DataFrame: ...
+def _find_rows(
+    rows: pd.Series | pd.DataFrame, label: _Label, name: str
+) -> pd.Series | pd.DataFrame:
     if label.scenario is None:
         return rows
     # A mask, not ``xs``: a scenario with no row of a statistic, as a network with no load
     # has no price, is no fault.
     held = rows.index.get_level_values(SCENARIO) == label.scenario
-    return rows.loc[held].droplevel(SCENARIO)
+    found = rows.loc[held].droplevel(SCENARIO)
+    if name in _OF_THE_BUS_PRICE:
+        assert label.probability is not None
+        return found / label.probability
+    return found
 
 
 def _build_measure_frames(
     network: pypsa.Network, measure: Measure, names: pd.CategoricalDtype, labels: list[_Label]
 ) -> list[pd.DataFrame]:
+    if measure.name in _OF_THE_BUS_PRICE:
+        labels = [label for label in labels if label.probability != 0]
     if measure.name == _LOAD_WEIGHTED_PRICE:
         prices = _read_load_weighted_prices(network)
         return [
-            _build_total_rows(measure.name, names, _find_rows(prices, label), label.coordinates)
+            _build_total_rows(
+                measure.name, names, _find_rows(prices, label, measure.name), label.coordinates
+            )
             for label in labels
         ]
     if measure.name in _STORAGE_STATISTICS:
@@ -175,7 +197,9 @@ def _build_measure_frames(
     if totals.empty:
         return []
     frames = [
-        _build_total_rows(measure.name, names, _find_rows(totals, label), label.coordinates)
+        _build_total_rows(
+            measure.name, names, _find_rows(totals, label, measure.name), label.coordinates
+        )
         for label in labels
     ]
     if measure.is_over_time:
@@ -186,7 +210,9 @@ def _build_measure_frames(
             .fillna(0.0)
         )
         frames.extend(
-            _build_timestep_rows(measure.name, names, _find_rows(kept, label), label.coordinates)
+            _build_timestep_rows(
+                measure.name, names, _find_rows(kept, label, measure.name), label.coordinates
+            )
             for label in labels
         )
     return frames
