@@ -3,7 +3,8 @@
 
 Down counts the installers. Up counts the `.blockmap` files the updater fetches, a proxy for
 upgrades. The macOS updater fetches the update zip with its blockmap, so the zip itself is not
-counted, and never fetches the dmg's blockmap.
+counted, and never fetches the dmg's blockmap. An AppImage carries its blockmap inside it, so a
+Linux upgrade counts as Down, as do the ranges the Windows updater fetches from a new installer.
 """
 
 from __future__ import annotations
@@ -20,8 +21,8 @@ _OSES = ("Windows", "macOS", "Linux")
 _DOWN = {".exe": "Windows", ".dmg": "macOS", ".AppImage": "Linux"}
 _UP = {".exe.blockmap": "Windows", ".zip.blockmap": "macOS"}
 _LEGEND = (
-    "_Down = installer downloads · Up = updater .blockmap downloads (upgrade proxy)"
-    " · d/u = down/up_"
+    "_Down = installer downloads · Up = updater .blockmap downloads (upgrade proxy;"
+    " Linux upgrades count as Down) · d/u = down/up_"
 )
 
 Tally = Counter[tuple[str, str]]

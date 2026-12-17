@@ -1,8 +1,8 @@
 name: Release downloads
 
 # Posts a daily table of desktop downloads for each release to the nightly channel, through
-# the webhook in the repository secret SLACK_NIGHTLY_WEBHOOK_URL. With the secret unset it
-# only says so.
+# the webhook in the repository secret SLACK_NIGHTLY_WEBHOOK_URL. It prints the table in the
+# run's log too, so with the secret unset the log still holds it.
 #
 # GitHub keeps a count only for files attached to a release, and the prune jobs of the
 # release workflows delete old nightlies, so their counts leave the totals with them.

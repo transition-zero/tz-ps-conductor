@@ -13,7 +13,9 @@ _SCRIPT = BACKEND / "ci_scripts" / "release_downloads_slack_message.py"
 _REPO = "acme/repo"
 
 
-def _release(tag: str, published: str = "2026-12-01T00:00:00Z", **counts: int) -> dict[str, Any]:
+def _release(
+    tag: str, published: str | None = "2026-12-01T00:00:00Z", *, draft: bool = False, **counts: int
+) -> dict[str, Any]:
     names = {
         "exe": "app-1.0.0-win-x64.exe",
         "exe_map": "app-1.0.0-win-x64.exe.blockmap",
@@ -30,13 +32,13 @@ def _release(tag: str, published: str = "2026-12-01T00:00:00Z", **counts: int) -
     }
     return {
         "tag_name": tag,
-        "draft": False,
+        "draft": draft,
         "published_at": published,
         "assets": [{"name": names[key], "download_count": n} for key, n in counts.items()],
     }
 
 
-def _table(*pages: list[dict[str, Any]]) -> list[str]:
+def _raw_table(*pages: list[dict[str, Any]]) -> list[str]:
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), "--repo", _REPO],
         input=json.dumps(list(pages)),
@@ -46,20 +48,24 @@ def _table(*pages: list[dict[str, Any]]) -> list[str]:
         timeout=TIMEOUT_SECONDS,
     )
     lines: list[str] = json.loads(completed.stdout)["text"].splitlines()
-    return [" ".join(line.split()) for line in lines[2 : lines.index("```", 2)]]
+    return lines[2 : lines.index("```", 2)]
 
 
-def test_the_header_names_each_column_of_a_row() -> None:
+def _table(*pages: list[dict[str, Any]]) -> list[str]:
+    return [" ".join(line.split()) for line in _raw_table(*pages)]
+
+
+def test_the_header_names_and_aligns_each_column_of_a_row() -> None:
     # Arrange
     release = _release("v1.0.0", exe=1, dmg=2, appimage=3)
 
     # Act
-    table = _table([release])
+    table = _raw_table([release])
 
     # Assert
     assert table[:2] == [
-        "Release Total Down Up Windows d/u macOS d/u Linux d/u",
-        "v1.0.0 6 6 0 1/0 2/0 3/0",
+        "Release   Total   Down     Up  Windows d/u    macOS d/u    Linux d/u",
+        "v1.0.0        6      6      0          1/0          2/0          3/0",
     ]
 
 
@@ -88,8 +94,14 @@ def test_update_zips_dmg_blockmaps_sboms_feeds_and_python_packages_are_not_count
 def test_every_nightly_is_summed_in_one_row_below_the_named_releases() -> None:
     # Arrange
     pages = [
-        [_release("v1.1.0-nightly.20261217", exe=1), _release("v1.1.0-rc.1", exe=2)],
-        [_release("v1.1.0-nightly.20261216", exe_map=3), _release("v1.0.0", exe=4)],
+        [
+            _release("v1.1.0-nightly.20261217", exe=1),
+            _release("v1.1.0-rc.1", "2026-12-15T00:00:00Z", exe=2),
+        ],
+        [
+            _release("v1.1.0-nightly.20261216", exe_map=3),
+            _release("v1.0.0", "2026-12-10T00:00:00Z", exe=4),
+        ],
     ]
 
     # Act
@@ -104,19 +116,26 @@ def test_every_nightly_is_summed_in_one_row_below_the_named_releases() -> None:
 
 def test_only_the_newest_published_releases_are_listed_but_all_of_them_are_summed() -> None:
     # Arrange
-    releases = [_release(f"v1.0.{n}", f"2026-12-{n:02}T00:00:00Z", exe=1) for n in range(1, 13)]
+    releases = [_release(f"v1.0.{n}", f"2026-12-{n:02}T00:00:00Z", exe=1) for n in range(2, 13)]
+    releases.append(_release("v1.0.1", "2026-12-31T00:00:00Z", exe=1))
 
     # Act
     table = _table(releases)
 
     # Assert
-    assert [line.split()[0] for line in table[1:-2]] == [f"v1.0.{n}" for n in range(12, 2, -1)]
+    listed = [line.split()[0] for line in table[1:-2]]
+    assert listed == ["v1.0.1", *(f"v1.0.{n}" for n in range(12, 3, -1))]
     assert table[-1] == "All 12 12 0 12/0 0/0 0/0"
 
 
-def test_a_tag_that_is_not_a_version_is_left_out() -> None:
+def test_drafts_and_tags_without_a_v_prefix_are_left_out() -> None:
     # Arrange
-    releases = [_release("appimage-sources-1", appimage=5), _release("v1.0.0", appimage=1)]
+    releases = [
+        _release("appimage-sources-1", appimage=5),
+        _release("1.2.0", appimage=6),
+        _release("v1.1.0", None, draft=True, appimage=7),
+        _release("v1.0.0", appimage=1),
+    ]
 
     # Act
     table = _table(releases)
