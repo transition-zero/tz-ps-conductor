@@ -400,6 +400,7 @@ def test_claude_code_shows_the_workspace_and_the_rules_that_no_code_enforces(
     # Assert
     assert f"{root / 'mcp-workspace'} holds a Python package, conductor" in shown
     assert "conductor://expressions/examples" in shown
+    assert f"export_series writes one attribute's series as a CSV into {root}" in shown
     assert "Never write a version_id in a reply to the user" in shown
     assert "Name a version to the user by its version_number and title" in shown
     assert "before you call one, tell the user what it discards and confirm." in shown

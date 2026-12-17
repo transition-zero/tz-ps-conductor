@@ -846,7 +846,11 @@ def _build_instructions(settings: McpSettings) -> str:
         f"{EXPRESSIONS_URI}/examples, and the grammar and functions resources beside it. "
         f"{_build_workspace_note(settings)}"
         # Claude Code shows a client the first 4,096 characters of this text and no more.
-        # No code enforces the rules of the next three sentences, so they stay above that.
+        # A client with a shell reads a long series through export_series only while it
+        # sees this sentence, and no code enforces the rules of the three after it.
+        "For a long series, export_series writes one attribute's series as a CSV into "
+        f"{settings.export_folder}, and write_series reads a CSV or Parquet file from the "
+        "import folder, so its values do not pass through you. "
         "Give each change a title that says what it changes, as the user reads it in the "
         "History tab of Conductor's UI; a change with no title takes a general one, such "
         "as update 3 component(s). "
@@ -884,11 +888,7 @@ def _build_instructions(settings: McpSettings) -> str:
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
         "version for the whole batch. update_constraints changes constraints by name, so "
         "send only the constraint that changes; slice_timesteps takes the labels "
-        "read_timesteps answers. For a long series, export_series writes one attribute's "
-        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV or "
-        "Parquet file from the import folder, so its values do not pass through you. Every "
-        "tool that "
-        "changes a network requires "
+        "read_timesteps answers. Every tool that changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
         f"a refusal names the current version. {_build_deletes_note(settings)} "
