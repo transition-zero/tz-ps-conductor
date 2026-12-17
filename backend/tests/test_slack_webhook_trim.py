@@ -10,6 +10,8 @@ import pytest
 import yaml
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _ROOT = BACKEND.parent
 
 pytestmark = pytest.mark.skipif(
@@ -93,6 +95,7 @@ def _post(
     reply = _GH_REPLIES.get(kind, _RELEASE)
     (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{reply}\nJSON\n")
     (bin_dir / "sleep").write_text("#!/bin/sh\n")
+    (bin_dir / "jq").write_text("#!/bin/sh\n")
     (bin_dir / "timeout").write_text(
         '#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != gh ]; do shift; done\n'
         '[ $# -gt 0 ] || exit 127\nexec "$@"\n'
@@ -120,6 +123,7 @@ def _post(
         capture_output=True,
         text=True,
         check=True,
+        timeout=TIMEOUT_SECONDS,
     )
     args = called.read_bytes().decode().split("\0")[:-1] if called.exists() else None
     return args, completed.stdout + completed.stderr

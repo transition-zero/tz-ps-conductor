@@ -108,8 +108,7 @@ def test_every_nightly_is_summed_in_one_row_below_the_named_releases() -> None:
     table = _table(*pages)
 
     # Assert
-    assert table[1].split()[0] == "v1.1.0-rc.1"
-    assert table[2].split()[0] == "v1.0.0"
+    assert [line.split()[0] for line in table[1:-2]] == ["v1.1.0-rc.1", "v1.0.0", "Nightlies"]
     assert table[3] == "Nightlies (2) 4 1 3 1/3 0/0 0/0"
     assert table[-1] == "All 10 7 3 7/3 0/0 0/0"
 
