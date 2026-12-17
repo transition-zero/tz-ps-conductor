@@ -27,7 +27,8 @@ class SolvedNetwork:
     frames: tuple[SolvedFrame, ...]
     run_values: DataFrame | None = None
     """A long frame holding a column for each of ``RUN_VALUES_COLUMNS``, in any order, or
-    None for a solve that computed none."""
+    None for a solve that computed none. A frame with no ``coordinates`` column names no
+    label."""
     measures: tuple[str, ...] = ()
     """Every measure the solve computed, including one that yielded no rows."""
 
