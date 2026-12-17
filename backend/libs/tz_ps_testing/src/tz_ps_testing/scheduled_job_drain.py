@@ -60,6 +60,25 @@ def _is_a_scheduled_job(status: Any) -> bool:
     return workflow_id.startswith((SCHEDULE_PREFIX, SCHEDULED_PART_PREFIX))
 
 
+def _is_a_queue_thread_of(thread: threading.Thread, dbos: DBOS) -> bool:
+    """An earlier DBOS whose database is gone leaves a queue's thread retrying it for good,
+    and a join of that thread would cost every later stop in the process the whole wait.
+    DBOS starts a queue's thread with itself among the arguments."""
+    if not thread.name.startswith(_QUEUE_THREAD_PREFIX):
+        return False
+    arguments: tuple[Any, ...] | None = getattr(thread, "_args", None)
+    if arguments is None:
+        # Thread.run deletes them as the thread ends, so whichever DBOS it served, its join
+        # is short.
+        return True
+    if not any(isinstance(argument, DBOS) for argument in arguments):
+        raise TypeError(
+            "DBOS no longer passes itself to a queue's thread, so the drain cannot tell "
+            "which queues to wait for"
+        )
+    return any(argument is dbos for argument in arguments)
+
+
 def _build_draining_destroy(destroy: Callable[..., None]) -> Callable[..., None]:
     def _stop_after_the_scheduled_jobs(cls: type[DBOS], **kwargs: Any) -> None:
         dbos = dbos_internals._dbos_global_instance
@@ -80,7 +99,7 @@ def _stop_the_queues_once_their_scheduled_jobs_end(dbos: DBOS) -> None:
     for thread in threading.enumerate():
         # A queue's thread not yet begun cannot be joined, and finds the stop set before it
         # claims anything.
-        if thread.name.startswith(_QUEUE_THREAD_PREFIX) and thread.is_alive():
+        if _is_a_queue_thread_of(thread, dbos) and thread.is_alive():
             thread.join(max(0.0, deadline - time.monotonic()))
     executor = dbos._executor_field
     if executor is None:

@@ -14,7 +14,9 @@ inputs:
     required: false
     default: "false"
   user_pilot_token:
-    description: The Userpilot app token, stamped into a release build so its product tips can load
+    description: >-
+      The Userpilot app token, stamped into a release, release candidate or beta build so
+      its product tips can load. A nightly build gets none.
     required: false
   newsletter_portal_id:
     description: The HubSpot portal of the newsletter form, stamped into a release build so its welcome offers the newsletter
@@ -119,8 +121,8 @@ runs:
 
     # codesign counts an identity as valid only when its chain reaches Apple's root
     # through the keychain search list. Neither the .p12 nor electron-builder carries
-    # this intermediate, and the self-hosted Mac has no Xcode to install it; without
-    # it electron-builder signs ad hoc and skips notarization. Valid until 2031-09-17.
+    # this intermediate; without it electron-builder signs ad hoc and skips
+    # notarization. Valid until 2031-09-17.
     # The caller removes the keychain in a step that always runs.
     - name: Add Apple's Developer ID intermediate to the keychain search list
       if: inputs.sign == 'true' && runner.os == 'macOS'

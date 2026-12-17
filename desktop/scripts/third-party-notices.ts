@@ -47,9 +47,16 @@ interface NativeComponent extends Component {
 	readonly files: FilesByPlatform;
 }
 
+type Included = Omit<Component, "version" | "copyright">;
+
 interface DuckdbExtension extends Omit<Component, "version"> {
 	readonly duckdb: string;
-	readonly includes: readonly Omit<Component, "version" | "copyright">[];
+	readonly includes: readonly Included[];
+}
+
+interface AppImageComponent extends Component {
+	readonly files: readonly string[];
+	readonly includes?: readonly Included[];
 }
 
 export interface Manifest {
@@ -62,7 +69,7 @@ export interface Manifest {
 	readonly unresolved: FilesByPlatform;
 	readonly appimage: {
 		readonly electron_builder: string;
-		readonly files: readonly string[];
+		readonly components: readonly AppImageComponent[];
 	};
 	readonly duckdb_extensions: Record<string, DuckdbExtension>;
 }
@@ -232,6 +239,18 @@ function heading(title: string): string {
 	return `${RULE}\n${title}\n${RULE}`;
 }
 
+function renderIncluded(includes: readonly Included[]): string[] {
+	if (includes.length === 0) {
+		return [];
+	}
+	return [
+		"It includes:",
+		...includes.map(
+			(part) => `  ${part.name}: ${part.licence} (${part.source})`,
+		),
+	];
+}
+
 function renderComponent(component: Component, extra: string[] = []): string {
 	return [
 		`--- ${component.name} ${component.version} ---`,
@@ -300,10 +319,6 @@ export function buildNotices(
 			problems.push(`${file} has no entry in the manifest`);
 		}
 	}
-	if (layout.hasAppImage) {
-		unresolved.push(...manifest.appimage.files);
-	}
-
 	const extensions = listFiles(
 		path.join(layout.resources, "payload", "python", "duckdb-extensions"),
 		/\.duckdb_extension$/,
@@ -331,7 +346,8 @@ export function buildNotices(
 	const sections = [
 		"Third-party notices for the Conductor desktop app\n\n" +
 			"This file covers Electron, the Node packages inside app.asar, the other native\n" +
-			"files beside Electron, and DuckDB's postgres extension when the app holds it.\n" +
+			"files beside Electron, the files an AppImage adds, and DuckDB's postgres\n" +
+			"extension when the app holds it.\n" +
 			"The Python environment and the web interface have their own notices in\n" +
 			"payload/THIRD_PARTY_NOTICES.txt, beside this file.",
 		heading(`Electron ${layout.electronVersion}`),
@@ -362,6 +378,25 @@ export function buildNotices(
 				.join("\n\n"),
 		);
 	}
+	if (layout.hasAppImage) {
+		sections.push(
+			heading("AppImage files"),
+			"electron-builder adds these files to the AppImage, outside the app's install folder.",
+			manifest.appimage.components
+				.map((component) => {
+					for (const id of [component, ...(component.includes ?? [])].flatMap(
+						(part) => listLicenceIds(part.licence),
+					)) {
+						texts.add(id);
+					}
+					return renderComponent(component, [
+						`Files: ${component.files.join(", ")}`,
+						...renderIncluded(component.includes ?? []),
+					]);
+				})
+				.join("\n\n"),
+		);
+	}
 	for (const { file, versions, entry } of extensions) {
 		if (entry === undefined) {
 			continue;
@@ -380,10 +415,7 @@ export function buildNotices(
 				},
 				[
 					`File: ${path.relative(layout.resources, file).replaceAll("\\", "/")}`,
-					"It includes:",
-					...entry.includes.map(
-						(part) => `  ${part.name}: ${part.licence} (${part.source})`,
-					),
+					...renderIncluded(entry.includes),
 				],
 			),
 		);

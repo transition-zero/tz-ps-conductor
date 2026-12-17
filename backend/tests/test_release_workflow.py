@@ -750,7 +750,6 @@ _DESKTOP_FILES = [
     "desktop/release/rc*.yml",
     "desktop/release/beta*.yml",
 ]
-_EVERY_OS = ["windows-latest", "ubuntu-22.04", "macos-self-hosted"]
 _CHANNEL_CHECK = "Check the update metadata is for this version's channel"
 
 
@@ -833,10 +832,8 @@ def test_the_desktop_build_can_be_called_with_the_versions_it_stamps() -> None:
     assert {name: (spec["type"], spec.get("required", False)) for name, spec in inputs.items()} == {
         "version": ("string", True),
         "wheel_version": ("string", True),
-        "macos": ("boolean", False),
         "sign": ("boolean", False),
     }
-    assert inputs["macos"]["default"] is True
     assert inputs["sign"]["default"] is False
 
 
@@ -861,18 +858,24 @@ def test_every_step_of_the_shared_desktop_build_runs_in_bash_in_its_subproject()
 
 
 @pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
-def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> None:
+def test_a_nightly_or_unversioned_build_gets_no_userpilot_token(job: str) -> None:
     built = _load("desktop.yml")["jobs"][job]
     steps = _desktop_build_steps()
 
-    for workflow in ("release.yml", "nightly-release.yml"):
-        jobs = _load(workflow)["jobs"]
-        secrets = jobs[_desktop_caller(jobs)]["secrets"]
-        assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    release_jobs = _load("release.yml")["jobs"]
+    release_secrets = release_jobs[_desktop_caller(release_jobs)]["secrets"]
+    assert _compact(release_secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
+    nightly_jobs = _load("nightly-release.yml")["jobs"]
+    assert "USER_PILOT_TOKEN" not in nightly_jobs[_desktop_caller(nightly_jobs)]["secrets"]
     assert "secrets.USER_PILOT_TOKEN" not in _compact(built["env"])
-    assert _compact(_build_call(built)["with"]["user_pilot_token"]) == (
-        "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
+    stamped = _build_call(built)["with"]["user_pilot_token"]
+    assert _compact(stamped) == _compact(
+        "${{ inputs.version != '' && !contains(inputs.version, '-nightly.')"
+        " && secrets.USER_PILOT_TOKEN || '' }}"
     )
+    # _compact deletes the whitespace inside the marker too, so a stray space there would
+    # hand every nightly the token and still match the text above.
+    assert "'-nightly.'" in stamped
     assert _compact(_step_named(steps, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
         "${{inputs.user_pilot_token}}"
     )
@@ -885,15 +888,11 @@ def test_the_matrix_leaves_windows_and_the_mac_to_the_signing_jobs_when_signing(
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
     assert matrix == _compact(
-        "${{ fromJSON(github.event_name == 'push'"
-        ' && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
-        " || (github.event_name == 'pull_request'"
-        " && github.event.pull_request.head.repo.full_name == github.repository"
-        " || github.event_name != 'pull_request' && inputs.macos && !inputs.sign)"
-        ' && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
-        " || github.event_name != 'pull_request' && inputs.sign"
-        " && '[\"ubuntu-22.04\"]'"
-        ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
+        "${{ fromJSON(github.event_name == 'pull_request'"
+        " && github.event.pull_request.head.repo.full_name != github.repository"
+        ' && \'["windows-latest", "ubuntu-22.04"]\''
+        " || inputs.sign && '[\"ubuntu-22.04\"]'"
+        ' || \'["windows-latest", "ubuntu-22.04", "macos-15"]\') }}'
     )
 
 
@@ -906,14 +905,12 @@ def test_only_the_signing_jobs_name_the_release_environment() -> None:
     }
 
 
-def test_the_signing_job_runs_only_when_a_caller_asks_to_sign_the_mac_app() -> None:
-    jobs = _load("desktop.yml")["jobs"]
-    job = jobs["sign-mac"]
+def test_the_mac_signing_job_runs_only_when_a_caller_asks_to_sign() -> None:
+    job = _sign_mac_job()
 
-    assert _compact(job["if"]) == "inputs.sign&&inputs.macos"
-    assert _compact(jobs["mac-runner"]["if"]) == "inputs.sign&&inputs.macos"
-    assert _needs(job) == ["mac-runner"]
-    assert job["runs-on"] == ["self-hosted", "macOS", "ARM64"]
+    assert _compact(job["if"]) == "inputs.sign"
+    assert "needs" not in job
+    assert job["runs-on"] == "macos-15"
     assert job["timeout-minutes"] == 240
 
 
@@ -1264,7 +1261,7 @@ def test_a_release_builds_the_desktop_app_on_every_platform() -> None:
     }
 
 
-def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> None:
+def test_a_nightly_builds_the_desktop_app_as_its_tag_on_every_platform() -> None:
     jobs = _load("nightly-release.yml")["jobs"]
     plan = _job_running(jobs, "ci_scripts/nightly_release.py")
     call = jobs[_desktop_caller(jobs)]
@@ -1272,53 +1269,20 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
     assert {key: _compact(value) for key, value in call["with"].items()} == {
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
-        "macos": "${{needs.mac.outputs.online=='true'}}",
         "sign": "${{github.ref=='refs/heads/main'}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
     assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"
 
 
-def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online() -> None:
-    jobs = _load("nightly-release.yml")["jobs"]
-    mac = jobs["mac"]
-    [check] = mac["steps"]
-
-    assert _compact(mac["outputs"]["online"]) == "${{steps.check.outputs.online}}"
-    assert "mac" in jobs[_desktop_caller(jobs)]["needs"]
-    assert "if" not in check
-    assert _compact(check["env"]["GH_TOKEN"]) == "${{secrets.RUNNER_STATUS_TOKEN}}"
-    assert 'select(.status == "online")' in check["run"]
-    assert 'select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == [])' in check["run"]
-    assert 'echo "online=true" >> "$GITHUB_OUTPUT"' in check["run"]
-    offline = check["run"].split('echo "online=false" >> "$GITHUB_OUTPUT"', 1)[1]
-    assert offline.split()[:2] == ["exit", "1"]
-
-
-def test_every_mac_check_lists_the_organisations_runners() -> None:
-    # The Mac is an organisation runner, which the repository's own runners list leaves out.
-    nightly = _load("nightly-release.yml")["jobs"]["mac"]["steps"]
-    desktop = _load("desktop.yml")["jobs"]["mac-runner"]["steps"]
-
-    for step in [*nightly, *desktop]:
-        if "actions/runners" in step.get("run", ""):
-            assert '"orgs/$GITHUB_REPOSITORY_OWNER/actions/runners"' in step["run"]
-            assert '"repos/$GITHUB_REPOSITORY/actions/runners"' not in step["run"]
-    assert sum("actions/runners" in step.get("run", "") for step in [*nightly, *desktop]) == 2
-
-
-def test_no_pull_request_asks_for_the_self_hosted_mac() -> None:
-    # The Mac's runner group admits only workflows running from main, so a PR job that asks
-    # for it would queue until it times out.
-    frontend = _compact(_load("frontend.yml")["jobs"]["check"]["strategy"]["matrix"]["os"])
-    backend = _test_legs(_load("backend.yml")["jobs"])
-    desktop = _compact(_package_job()["strategy"]["matrix"]["os"])
-    pull_request_branch = desktop.split("github.event_name=='pull_request'", 1)[1]
-
-    assert "macos-self-hosted" not in frontend
-    assert "macos-self-hosted" not in backend.values()
-    assert "macos-self-hosted" not in pull_request_branch
-    assert "inputs.sign" in _compact(_sign_mac_job()["if"])
+def test_no_job_that_builds_or_releases_asks_for_a_self_hosted_runner() -> None:
+    # A queued job waits up to a day for a runner that is offline.
+    for workflow in ["build-wheel.yml", "desktop.yml", *_PUBLISHING_WORKFLOWS]:
+        jobs = str(_load(workflow)["jobs"])
+        assert "self-hosted" not in jobs, workflow
+        assert "RUNNER_STATUS_TOKEN" not in jobs, workflow
+    assert "macos-self-hosted" not in _test_legs(_load("backend.yml")["jobs"]).values()
+    assert "macos-self-hosted" not in str(_load("frontend.yml")["jobs"])
 
 
 _BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
@@ -1343,16 +1307,6 @@ def test_each_publishing_workflow_tests_the_backend_on_linux_windows_and_the_mac
     ]
 
 
-def test_a_nightly_checks_the_mac_before_its_tests_and_tests_it_only_when_online() -> None:
-    jobs = _load("nightly-release.yml")["jobs"]
-    [mac_leg] = [name for name, os in _test_legs(jobs).items() if os == "macos-15"]
-    plan = _job_running(jobs, "ci_scripts/nightly_release.py")
-
-    assert _needs(jobs["mac"]) == [plan]
-    assert "mac" in _needs(jobs[mac_leg])
-    assert _compact(jobs[mac_leg]["if"]) == "${{needs.mac.outputs.online=='true'}}"
-
-
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
 def test_nothing_is_built_unless_every_test_leg_passed(workflow: str) -> None:
     jobs = _load(workflow)["jobs"]
@@ -1360,20 +1314,12 @@ def test_nothing_is_built_unless_every_test_leg_passed(workflow: str) -> None:
     condition = _compact(jobs[builder].get("if"))
 
     assert set(_test_legs(jobs)) <= set(_needs(jobs[builder]))
-    # Without a status function the implicit success() holds: a failed or skipped leg,
-    # the Mac's when it is offline, skips the build.
+    # Without a status function the implicit success() holds: a failed or skipped leg
+    # skips the build.
     for status in ["always()", "failure()", "cancelled()", ".result"]:
         assert status not in condition
 
 
-# What the nightly's gate holds that a release's does not, and the reverse. Each entry is a
-# known difference; anything else a leg names in one gate, it names the same in the other.
-_NIGHTLY_ONLY = {
-    "tests-macos": {
-        "needs": {"mac"},
-        "if": "${{ needs.mac.outputs.online == 'true' }}",
-    },
-}
 _RELEASE_ONLY_NEEDS = {"reads-the-last-release-data"}
 
 
@@ -1382,12 +1328,8 @@ def _get_builder(jobs: dict[str, Any]) -> str:
     return builder
 
 
-def _build_comparable_leg(job: dict[str, Any], left_out: dict[str, Any]) -> dict[str, Any]:
-    leg = {key: value for key, value in job.items() if key not in {"needs", "if"}}
-    leg["needs"] = sorted(set(_needs(job)) - set(left_out.get("needs", set())))
-    if "if" in job and job["if"] != left_out.get("if"):
-        leg["if"] = job["if"]
-    return leg
+def _build_comparable_leg(job: dict[str, Any]) -> dict[str, Any]:
+    return job | {"needs": sorted(_needs(job))}
 
 
 def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
@@ -1399,9 +1341,7 @@ def test_a_release_and_a_nightly_build_only_after_the_same_legs() -> None:
     assert release_needs - nightly_needs == _RELEASE_ONLY_NEEDS
     assert nightly_needs <= release_needs
     for name in release_needs - {"plan"}:
-        assert _build_comparable_leg(release[name], {}) == _build_comparable_leg(
-            nightly[name], _NIGHTLY_ONLY.get(name, {})
-        ), name
+        assert _build_comparable_leg(release[name]) == _build_comparable_leg(nightly[name]), name
 
 
 def test_a_release_calls_the_backend_tests_with_the_nightlys_inputs() -> None:
@@ -1442,7 +1382,7 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
     job = jobs[plan]
     condition = _compact(job["if"])
 
-    assert set(_test_legs(jobs)) | {"mac"} <= set(_needs(job))
+    assert set(_test_legs(jobs)) <= set(_needs(job))
     assert condition.startswith("${{!cancelled()&&")
     assert "github.ref=='refs/heads/main'" in condition
     assert "!inputs.dry_run" in condition
