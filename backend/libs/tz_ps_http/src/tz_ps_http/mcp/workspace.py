@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import keyword
 import logging
 import os
 import shutil
@@ -13,7 +12,6 @@ from typing import Any
 
 import anyio
 from mcp.server import MCPServer
-from mcp.server.mcpserver.exceptions import MCPServerError
 from mcp.types import InputRequiredResult, Tool
 from tz_ps_models import Framework
 
@@ -76,8 +74,10 @@ def write_workspace_or_warn(server: MCPServer, workspace: Workspace) -> None:
     server whose tools work."""
     try:
         anyio.run(write_workspace, server, workspace)
-    except (OSError, MCPServerError) as exc:
-        logger.warning("the script workspace %s was not written: %s", workspace.folder, exc)
+    except Exception as failure:
+        logger.warning(
+            "the script workspace %s was not written: %s", workspace.folder, failure, exc_info=True
+        )
 
 
 async def write_workspace(server: MCPServer, workspace: Workspace) -> None:
@@ -125,9 +125,6 @@ def build_tool_module(tool: Tool) -> str:
     properties: Mapping[str, Mapping[str, Any]] = tool.input_schema.get("properties", {})
     required = [name for name in properties if name in tool.input_schema.get("required", [])]
     optional = [name for name in properties if name not in required]
-    unusable = [name for name in (tool.name, *properties) if keyword.iskeyword(name)]
-    if unusable:
-        raise ValueError(f"{tool.name} names {unusable}, which Python keeps for itself")
     lines = [(tool.description or "").strip(), "", "Arguments:"]
     lines += [
         f"    {_build_argument_text(name, properties[name], 'required')}" for name in required

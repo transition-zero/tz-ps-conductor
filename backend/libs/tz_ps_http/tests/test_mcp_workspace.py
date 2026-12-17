@@ -171,6 +171,27 @@ def test_a_second_write_replaces_the_workspace_whole(
     assert not written.folder.with_name("mcp-workspace.tmp").exists()
 
 
+def test_a_fault_in_the_write_is_logged_and_does_not_stop_the_server(
+    mcp_settings: McpSettings,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    def build_no_module(tool: Tool) -> str:
+        raise KeyError(tool.name)
+
+    monkeypatch.setattr("tz_ps_http.mcp.workspace.build_tool_module", build_no_module)
+
+    # Act
+    with caplog.at_level(logging.WARNING):
+        write_workspace_or_warn(build_mcp_server(mcp_settings), workspace)
+
+    # Assert
+    assert "was not written" in caplog.text
+    assert not workspace.folder.exists()
+
+
 def test_a_workspace_that_cannot_be_written_is_logged_and_does_not_raise(
     mcp_settings: McpSettings, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
