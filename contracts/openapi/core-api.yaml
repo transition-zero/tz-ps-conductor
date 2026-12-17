@@ -6739,6 +6739,14 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '503':
           description: The server cannot write to its storage.
           content:
@@ -6815,6 +6823,14 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '500':
           description: A stored network cannot be read by this deployment's model.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '501':
+          description: |
+            The network needs a feature this server lacks
+            (`/problems/network-feature-unknown`). `detail` names each such
+            feature. Nothing was written.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -34,6 +34,16 @@ _BUILDS_THE_NETWORK: list[_Call] = [
     ("POST", ":copy", {"name": "m"}),
     ("PUT", "/timesteps", {"timesteps": _TIMESTEPS[:2]}),
     ("PUT", "/snapshot-weightings", {"weightings": {"objective": [1.0, 1.0, 1.0]}}),
+    (
+        "PUT",
+        "/constraints",
+        {"constraints": [{"name": "cap", "expression": "sum(Generator.p_nom) <= 200"}]},
+    ),
+    (
+        "PUT",
+        "/derived-values",
+        {"derived_values": [{"name": "peak", "expression": "max(sum(Generator.p_nom))"}]},
+    ),
     ("POST", "/constraints:check", {"constraints": []}),
     ("POST", "/derived-values:check", {"derived_values": []}),
     ("POST", "/expressions:preview", {"mode": "derived", "reference": "generators.p_nom"}),
@@ -69,8 +79,6 @@ _READS_NO_MODEL: list[tuple[str, str, Any, int]] = [
     ("GET", "/views", None, 200),
     ("GET", "/components/generators", None, 200),
     ("GET", "/components:columns?type=generators", None, 200),
-    ("PUT", "/constraints", {"constraints": []}, 200),
-    ("PUT", "/derived-values", {"derived_values": []}, 200),
     ("PATCH", "/series", {"generators": {"p_max_pu": {"gas": [0.1, 0.2, 0.3]}}}, 200),
     ("POST", ":export?format=pypsa-netcdf", None, 202),
     ("DELETE", "", None, 204),
@@ -215,18 +223,38 @@ def test_a_route_that_builds_no_network_still_answers(
 def test_a_write_that_builds_no_network_keeps_the_list_in_the_version_it_adds(
     needs_a_feature_the_server_lacks: TestClient,
 ) -> None:
+    # Arrange
+    before = get_warehouse().networks.get_record(_KEY).version.version_id
+
     # Act
-    written = needs_a_feature_the_server_lacks.put(
-        f"{_NETWORK}/constraints", json={"constraints": []}
+    written = needs_a_feature_the_server_lacks.patch(
+        f"{_NETWORK}/series", json={"generators": {"p_max_pu": {"gas": [0.1, 0.2, 0.3]}}}
     )
 
     # Assert
     assert written.status_code == 200, written.text
+    assert written.json()["version_id"] != before
+    assert get_warehouse().networks.get_record(_KEY).version.version_id != before
     assert get_warehouse().networks.get_document(_KEY).document["requires"] == ["attachments"]
     _assert_the_feature_is_named(
         needs_a_feature_the_server_lacks.get(f"{_NETWORK}/methods"),
         needs_a_feature_the_server_lacks,
     )
+
+
+def test_a_rename_with_a_description_change_is_refused_before_the_rename(
+    needs_a_feature_the_server_lacks: TestClient,
+) -> None:
+    # Act
+    response = needs_a_feature_the_server_lacks.patch(
+        _NETWORK, json={"name": "renamed", "description": "2030 pathways"}
+    )
+
+    # Assert
+    _assert_the_feature_is_named(response, needs_a_feature_the_server_lacks)
+    assert needs_a_feature_the_server_lacks.get(_NETWORK).status_code == 200
+    renamed = f"/api/projects/{_KEY.project}/networks/renamed"
+    assert needs_a_feature_the_server_lacks.get(renamed).status_code == 404
 
 
 def test_a_network_the_server_can_read_answers_as_before(in_process_client: TestClient) -> None:

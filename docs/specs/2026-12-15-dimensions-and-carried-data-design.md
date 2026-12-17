@@ -899,8 +899,10 @@ An app released before this work reads measures from the file without loading th
 
 #### 4.3 Features a reader needs
 
-- `NetworkModel` checks `requires` against the features this build knows, and raises `UnknownFeatureError` (`tz_ps_models/errors.py`, under `ModelsError`) for an unknown one. The message names the network and each unknown feature.
-- The check runs only where Conductor builds a `NetworkModel`. It runs before the model's other checks, so a document with a key this build does not know gets this refusal and not a validation report. A warehouse passes the error on and does not report a corrupt record.
+- `NetworkModel` checks `requires` against the features this build knows. `NetworkModel.model_validate` is the entry point for a stored document, and every warehouse and parser uses it. It raises `UnknownFeatureError` (`tz_ps_models/errors.py`, under `ModelsError`) for an unknown feature. The message names the network and each unknown feature.
+- A direct call of the constructor, or of `model_validate_json`, reports an unknown feature as a validation error whose message names the feature. No code builds a network from a stored document through those two entry points.
+- The check runs only where Conductor builds a `NetworkModel`. In `model_validate` it runs before the model's other checks, so a document with a key this build does not know gets this refusal and not a validation report. A warehouse passes the error on and does not report a corrupt record.
+- When the git warehouse starts, it imports each record of the non-versioned warehouse that it does not hold yet. A record it cannot load stops that import for the records after it. A refused record stops it as a corrupt record does today.
 - A read that builds no model still answers for such a network: the record, the version list, a series read. A write that builds no model still adds a version, and the new version keeps the list.
 - A `requires` that is not a list of names is a corrupt record, as any other malformed document.
 - `read_input_document` in `backend/libs/tz_ps_solver_support/src/tz_ps_solver_support/_input_document.py` checks `requires` against the framework's `supported_features`, and fails the run as invalid with the feature's name.

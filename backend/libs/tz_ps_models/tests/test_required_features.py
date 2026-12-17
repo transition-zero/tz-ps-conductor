@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import pickle
+from types import MappingProxyType
 from typing import Any
 
 import pytest
@@ -176,6 +177,43 @@ class TestADocumentThatRequiresAFeatureTheBuildLacks:
         document = _build_network(_SCENARIOS).model_dump(mode="json")
 
         assert NetworkModel.model_validate(document).dimensions == (_SCENARIOS,)
+
+
+class TestAMappingThatIsNotADict:
+    def test_a_list_of_known_features_is_read_as_from_a_dict(self) -> None:
+        document = _build_document(requires=["dimensions"])
+
+        read = NetworkModel.model_validate(MappingProxyType(document))
+
+        assert read == NetworkModel.model_validate(document)
+
+    def test_a_feature_the_build_lacks_is_refused_by_name(self) -> None:
+        document = MappingProxyType(_build_document(requires=["attachments"]))
+
+        with pytest.raises(UnknownFeatureError, match="'attachments'"):
+            NetworkModel.model_validate(document)
+
+    def test_a_malformed_list_is_refused_as_from_a_dict(self) -> None:
+        document = MappingProxyType(_build_document(requires="dimensions"))
+
+        with pytest.raises(ValidationError, match="requires must be a list of feature names"):
+            NetworkModel.model_validate(document)
+
+
+class TestTheOtherEntryPoints:
+    def test_the_constructor_reports_a_feature_the_build_lacks_as_a_validation_error(
+        self,
+    ) -> None:
+        with pytest.raises(ValidationError, match="needs the feature 'attachments'") as refused:
+            NetworkModel(**_build_document(requires=["attachments"]))
+
+        assert not isinstance(refused.value, UnknownFeatureError)
+
+    def test_the_json_entry_point_reports_it_in_the_same_way(self) -> None:
+        document = json.dumps(_build_document(requires=["attachments"]))
+
+        with pytest.raises(ValidationError, match="needs the feature 'attachments'"):
+            NetworkModel.model_validate_json(document)
 
 
 class TestAMalformedList:

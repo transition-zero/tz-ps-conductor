@@ -765,6 +765,8 @@ def update_network(
     # The rename goes first: a refused one (taken name, PostgreSQL) leaves the
     # description unsaved too.
     if body.name is not None and body.name != name:
+        if body.description is not None:
+            _validate_description_can_change(holder, name, body.description)
         with _validate_if_match(if_match):
             renamed = holder.rename_network(name, body.name, expected_version_id=if_match)
         current = renamed.key.name
@@ -778,6 +780,13 @@ def update_network(
     record = holder.get_network_record(current)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+def _validate_description_can_change(holder: Project, name: str, description: str) -> None:
+    """Loads the network as the description save does, so a network this server cannot
+    load is refused before the rename and not after it."""
+    if holder.get_network_record(name).description != description:
+        holder.get_network_without_series_values(name)
 
 
 def _update_network_description(
@@ -845,7 +854,7 @@ def write_network_timesteps(
     "/projects/{project}/networks/{name}/constraints",
     operation_id="write_network_constraints",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Replace the network's custom constraints with the list sent, saving a new "
@@ -945,7 +954,7 @@ def _build_weighting_values(sent: schemas.WeightingValuesByName) -> dict[str, li
     "/projects/{project}/networks/{name}/derived-values",
     operation_id="write_network_derived_values",
     response_model=schemas.NetworkVersion,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 501, 503),
     tags=["networks"],
     description=(
         "Replace the network's derived values with the list sent, saving a new version. "

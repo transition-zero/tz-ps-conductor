@@ -334,6 +334,8 @@ class TestAStoredNetworkThatRequiresAFeatureTheBuildLacks:
         earlier = warehouse.get_record(KEY).version
         save_as_a_newer_build(warehouse, ("dimensions", "attachments"))
         if not keeps_every_version:
+            with pytest.raises(VersionNotFoundError):
+                warehouse.get_version(KEY, version_id=earlier.version_id)
             return
 
         # Act

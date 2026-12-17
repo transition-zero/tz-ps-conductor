@@ -428,8 +428,11 @@ class NetworkModel(NamedModel):
     def model_validate(cls, obj: Any, **kwargs: Any) -> Self:
         # Here and not in the validator below: pydantic turns an error that a validator
         # raises into a ValidationError, which every warehouse reads as a corrupt record.
-        if isinstance(obj, Mapping) and (unknown := list_unknown_features(obj)):
-            raise UnknownFeatureError(unknown, _build_network_identity(obj))
+        if isinstance(obj, Mapping):
+            if unknown := list_unknown_features(obj):
+                raise UnknownFeatureError(unknown, _build_network_identity(obj))
+            # The validator below reads only a dict as a stored document.
+            obj = dict(obj)
         return super().model_validate(obj, **kwargs)
 
     @model_validator(mode="wrap")

@@ -1284,6 +1284,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkVersion:
         with self._hold_existing_record(key) as path:
+            # Before the read, so a version that is gone is reported as gone whether or
+            # not this build can read the one that replaced it.
+            if version_id is not None:
+                self._validate_version(path, key, version_id)
             stored = self._read(path)
             info = self._build_version_info(path, stored.created_at, stored.network.status)
         if version_id is not None and version_id != info.version_id:
