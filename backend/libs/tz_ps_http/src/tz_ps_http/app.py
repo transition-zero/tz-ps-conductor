@@ -383,7 +383,9 @@ def _set_openapi_description(app: FastAPI) -> None:
     app.openapi = openapi  # type: ignore[method-assign]
 
 
-_IF_MATCH_IS_REQUIRED: Final = frozenset({"save_workflow", "restore_workflow_version"})
+_IF_MATCH_IS_REQUIRED: Final = frozenset(
+    {"save_workflow", "restore_workflow_version", "write_network_dimensions"}
+)
 """Each operation that answers 428 for a write with no ``If-Match``.
 
 FastAPI reads a parameter's ``required`` from its default, and a required header makes a

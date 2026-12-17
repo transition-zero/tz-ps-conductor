@@ -15,6 +15,7 @@ from tz_ps_pypsa import models
 
 from tests.support.held_values import normalise_held_value
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+from tz_ps_conductor.errors import TooManyLabelsError
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -22,6 +23,7 @@ _ERRORS: dict[str, type[Exception]] = {
     "InvalidDimensionsError": models_errors.InvalidDimensionsError,
     "InvalidNetworkValuesError": models_errors.InvalidNetworkValuesError,
     "SeriesChangeRefusedError": warehouse_errors.SeriesChangeRefusedError,
+    "TooManyLabelsError": TooManyLabelsError,
     "ValueCountError": models_errors.ValueCountError,
     "ValueShapeError": models_errors.ValueShapeError,
     "VersionConflictError": warehouse_errors.VersionConflictError,
