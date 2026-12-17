@@ -106,7 +106,9 @@ def test_a_read_with_no_coordinate_does_no_work_for_labels(
 ) -> None:
     # Arrange
     for name in (
-        "find_effective_name",
+        "build_effective_names",
+        "build_member_value",
+        "find_member_family",
         "_build_valued_names",
         "_list_components_read_from_a_member",
     ):
