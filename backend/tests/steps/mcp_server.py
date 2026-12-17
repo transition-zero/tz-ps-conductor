@@ -284,6 +284,58 @@ def _(
     )
 
 
+@when(
+    parsers.parse(
+        'an MCP client puts that step of workflow "{workflow}" of "{project}" in a function that '
+        "takes the capacity, and calls it with an input of {capacity_mw:d} MW"
+    )
+)
+def _(mcp_context: McpContext, workflow: str, project: str, capacity_mw: int) -> None:
+    read = _call(mcp_context, "get_workflow", {"project": project, "workflow": workflow})
+    form = read["form"]
+    [step_id] = [node["id"] for node in form["steps"] if node["id"] not in ("load", "save")]
+    network = {"name": "net", "type": "Network"}
+    # With no default, so a call that loses its argument is refused.
+    parameter = {"name": "capacity_mw", "type": "float"}
+    capacity = {**parameter, "default": capacity_mw}
+    given = {"capacity_mw": {"$var": "capacity_mw"}}
+    reads_capacity = {"p_nom": {"$set": {"$param": "capacity_mw"}}}
+    _call(
+        mcp_context,
+        "edit_workflow",
+        {
+            "project": project,
+            "workflow": workflow,
+            "expected_version_id": read["version_id"],
+            "operations": [
+                {"op": "set_inputs", "inputs": [*form["variables"], capacity]},
+                {
+                    "op": "add_function",
+                    "name": "set-capacity",
+                    "parameters": [network, parameter],
+                    "result": {"$param": "net"},
+                },
+                {
+                    "op": "move_node",
+                    "id": step_id,
+                    "position": {"start": {"function": "set-capacity"}},
+                },
+                {"op": "update_node", "id": step_id, "set": {"keywords": reads_capacity}},
+                {
+                    "op": "update_function",
+                    "name": "set-capacity",
+                    "result": {"$output": step_id, "attributes": []},
+                },
+                {
+                    "op": "add_node",
+                    "node": {"kind": "call", "function": "set-capacity", "arguments": given},
+                    "position": {"after": "load"},
+                },
+            ],
+        },
+    )
+
+
 @then(parsers.parse('the MCP tools are "{names}"'))
 def _(mcp_context: McpContext, names: str) -> None:
     assert sorted(mcp_context.tools) == names.split(", ")

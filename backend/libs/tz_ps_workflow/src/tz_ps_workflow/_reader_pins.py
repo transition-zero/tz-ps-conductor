@@ -22,7 +22,7 @@ from tz_ps_workflow._graph_blocks import find_input_above, get_place, get_step
 from tz_ps_workflow._open_graph import is_by_position
 from tz_ps_workflow._read_sources import PlainValue, Scope, Source, build_value_sources
 from tz_ps_workflow._reference_names import Names, build_renamed_value
-from tz_ps_workflow._references import Reference
+from tz_ps_workflow._references import Reference, Var
 
 NodeRead: TypeAlias = tuple[str, NodeSlot]
 """The id of a node, and the slot of it that reads."""
@@ -32,6 +32,10 @@ Flow: TypeAlias = Reference | PlainValue
 
 
 def build_renamed_flow(flow: Flow | None, names: Names) -> Flow | None:
+    """``names`` is in the scope of the flow. None where the variable or the parameter that it
+    reads is gone, so it never passes for a read of a later one of that name."""
+    if isinstance(flow, Var) and names.variables.get(flow.name, flow.name) is None:
+        return None
     if isinstance(flow, PlainValue):
         return flow.build_renamed(names)
     return build_renamed_value(flow, names)
@@ -135,4 +139,4 @@ def is_given_by_place(graph: WorkflowGraph, step_id: str) -> bool:
     """Whether the node's place gives it the input it holds. A place with nothing above it
     gives nothing, so a null held there is not the same."""
     above = find_input_above(graph, get_place(graph, step_id))
-    return above is not None and get_input_value(get_step(graph, step_id)) == above
+    return above is not None and find_held_input(graph, get_step(graph, step_id)) == above

@@ -65,9 +65,12 @@ class Source:
         return reference.step_id if isinstance(reference, Output) else None
 
     def build_renamed(self, names: Names) -> Source:
-        loop_id = None if self.loop_id is None else names.get(self.loop_id, self.loop_id)
-        reference = build_renamed_value(self.reference, names)
-        return replace(self, reference=reference, loop_id=loop_id)
+        function_name = self.function_name
+        return Source(
+            build_renamed_value(self.reference, names.build_function_scope(function_name)),
+            None if self.loop_id is None else names.steps.get(self.loop_id, self.loop_id),
+            None if function_name is None else names.functions.get(function_name) or function_name,
+        )
 
 
 @dataclass(frozen=True)
@@ -80,7 +83,11 @@ class PlainValue:
 
     def build_renamed(self, names: Names) -> PlainValue:
         """A change or a test held as a plain value can read a node inside it."""
-        return replace(self, value=build_renamed_value(self.value, names))
+        function_name = self.function_name
+        return PlainValue(
+            build_renamed_value(self.value, names.build_function_scope(function_name)),
+            None if function_name is None else names.functions.get(function_name) or function_name,
+        )
 
 
 @dataclass(frozen=True)

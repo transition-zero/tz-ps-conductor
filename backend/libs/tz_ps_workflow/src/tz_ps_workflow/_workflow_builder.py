@@ -26,6 +26,10 @@ class WorkflowBuilder(StepBlock):
     def __init__(self, name: str) -> None:
         self._graph = WorkflowGraph(validate_workflow_name(name))
 
+    @property
+    def variables(self) -> tuple[Variable, ...]:
+        return self._graph.variables
+
     def add_variable(
         self, name: str, value_type: type, *, default: object = Parameter.empty
     ) -> Self:

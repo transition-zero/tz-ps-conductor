@@ -80,6 +80,15 @@ Feature: Reading and building networks through the MCP server
     Then the MCP workflow run has succeeded with 3 steps
     And generator "wind" of network "zonal" of "gb" has a capacity of 30 MW
 
+  Scenario: An AI client moves a step into a function and runs the workflow
+    Given the MCP storage holds project "gb" with network "zonal"
+    And the MCP storage holds workflow "load-zonal" of "gb" that loads and saves network "zonal"
+    When an MCP client adds a step to workflow "load-zonal" of "gb" that sets the capacity of "wind" to 30 MW
+    And an MCP client puts that step of workflow "load-zonal" of "gb" in a function that takes the capacity, and calls it with an input of 45 MW
+    And an MCP client runs workflow "load-zonal" of "gb" on network "zonal" and follows the run
+    Then the MCP workflow run has succeeded with 3 steps
+    And generator "wind" of network "zonal" of "gb" has a capacity of 45 MW
+
   Scenario: An AI client runs a workflow from a step of an earlier run and reads a step's output
     Given the MCP storage holds project "gb" with network "zonal"
     And the MCP storage holds workflow "load-zonal" of "gb" that loads and saves network "zonal"

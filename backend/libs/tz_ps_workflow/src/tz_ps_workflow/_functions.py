@@ -59,6 +59,10 @@ class FunctionBody(StepBlock):
         self._parameters = (*self._parameters, copy.deepcopy(parameter))
         return self
 
+    @property
+    def parameters(self) -> tuple[Variable, ...]:
+        return self._parameters
+
     def set_result(self, result: Reference, /) -> Self:
         if not isinstance(result, Reference):
             raise UnsupportedValueError(
@@ -88,12 +92,14 @@ class FunctionBody(StepBlock):
         self._steps = (*self._steps, step)
 
 
+def validate_new_function_name(graph: WorkflowGraph, name: str) -> None:
+    validate_workflow_name(name)
+    if graph.find_function(name) is not None:
+        raise DuplicateFunctionError(f"the workflow {graph.name!r} already has a function {name!r}")
+
+
 def build_function_graph(graph: WorkflowGraph, function: FunctionDefinition) -> WorkflowGraph:
-    validate_workflow_name(function.name)
-    if graph.find_function(function.name) is not None:
-        raise DuplicateFunctionError(
-            f"the workflow {graph.name!r} already has a function {function.name!r}"
-        )
+    validate_new_function_name(graph, function.name)
     return WorkflowGraph(graph.name, graph.variables, graph.steps, (*graph.functions, function))
 
 
@@ -152,6 +158,70 @@ def list_call_arguments(
 
 def iterate_function_calls(steps: Sequence[Step]) -> Iterator[CallStep]:
     return (step for step in iterate_steps(steps) if isinstance(step, CallStep))
+
+
+def list_functions_in_call_order(
+    graph: WorkflowGraph, *, allows_cycles: bool = False
+) -> list[FunctionDefinition]:
+    """Each function after those it calls, and otherwise as the graph holds them. Functions
+    that call each other have no such order. An operation of an edit can leave some until a
+    later one ends it, so a read of a graph between two operations sends ``allows_cycles``, and
+    they then keep the order of the graph. The builder refuses a function that calls itself
+    directly."""
+    pending = list(graph.functions)
+    listed: list[FunctionDefinition] = []
+    while pending:
+        waiting = {function.name for function in pending}
+        ready = next(
+            (
+                function
+                for function in pending
+                if not _list_called_names(function) & (waiting - {function.name})
+            ),
+            None,
+        )
+        if ready is None:
+            if not allows_cycles:
+                raise _build_cycle_refusal(pending)
+            ready = pending[0]
+        pending.remove(ready)
+        listed.append(ready)
+    return listed
+
+
+def _list_called_names(function: FunctionDefinition) -> set[str]:
+    return {call.function_name for call in iterate_function_calls(function.steps)}
+
+
+def _build_cycle_refusal(waiting: Sequence[FunctionDefinition]) -> RecursiveFunctionError:
+    """Each of ``waiting`` calls another of them, so a walk from any one comes to a cycle."""
+    by_name = {function.name: function for function in waiting}
+    walked: dict[str, CallStep] = {}
+    name = waiting[0].name
+    while name not in walked:
+        walked[name] = next(
+            call
+            for call in iterate_function_calls(by_name[name].steps)
+            if call.function_name != name and call.function_name in by_name
+        )
+        name = walked[name].function_name
+    names = list(walked)
+    cycle = names[names.index(name) :]
+    called = [
+        f"{caller!r} calls {walked[caller].function_name!r} in {walked[caller].step_id!r}"
+        for caller in cycle
+    ]
+    refusal = RecursiveFunctionError(
+        f"the functions {_build_list_text([repr(caller) for caller in cycle])} call each other: "
+        f"{_build_list_text(called)}; a function may not call itself, through another function "
+        "or not"
+    )
+    refusal.step_id = walked[cycle[0]].step_id
+    return refusal
+
+
+def _build_list_text(parts: Sequence[str]) -> str:
+    return f"{', '.join(parts[:-1])} and {parts[-1]}"
 
 
 def _validate_called(function: FunctionDefinition, call: CallStep, known: set[str]) -> None:

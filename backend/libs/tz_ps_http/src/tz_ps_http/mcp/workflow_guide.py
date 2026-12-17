@@ -272,9 +272,9 @@ when it fits, the form it stored.
 
 ## Editing part of a workflow
 
-edit_workflow changes nodes without the whole form. Its `operations` apply in order, so a
-later one sees what an earlier one did, and they are checked once and saved as one version.
-A refusal of any of them saves nothing.
+edit_workflow changes nodes, inputs and functions without the whole form. Its `operations`
+apply in order, so a later one sees what an earlier one did, and they are checked once and
+saved as one version. A refusal of any of them saves nothing.
 
 - `add_node`: `{{"op": "add_node", "node": {{...}}, "position": ..., "readers": "follow"}}`.
   `node` is any node as the form writes it, an If or a loop with the nodes inside it. Leave
@@ -313,6 +313,41 @@ A position is `{{"after": "<node id>"}}`, `{{"before": "<node id>"}}`, `{{"start
 `{{"frame": "<node id>", "branch": ...}}`, whose branch is `body` in a loop and `then` or
 `otherwise` in an If.
 
+The operations on inputs and functions stand in the same list:
+
+- `set_inputs`: `{{"op": "set_inputs", "inputs": [...]}}`. `inputs` is the whole list as the
+  form's `variables` writes it, so an input you leave out is removed. To rename one, give
+  its new `name` and the old one as `renamed_from`, which renames it in every read. The
+  inputs with no default are put first.
+- `add_function`: `{{"op": "add_function", "name": ..., "parameters": [...], "steps": [...],
+  "result": ...}}`, as the form writes a function. Add its calls with add_node.
+- `update_function`: `{{"op": "update_function", "name": ..., "new_name": ...,
+  "parameters": [...], "result": ...}}`. Each field you leave out stays. `parameters` is the
+  whole list, with `renamed_from` as in set_inputs, and a parameter you leave out goes from
+  every call too. Change its steps with the node operations, which take a node of a function
+  by its `id`.
+- `remove_function`: `{{"op": "remove_function", "name": ...}}`, once no call uses it.
+
+Put `set_inputs` and `update_function` before the operations that give values to what they
+add or change, because a value is read by the type that its parameter has at that point. To
+give a function a required parameter, send update_function and then, in the same edit, an
+update_node with the argument for each call.
+
+A parameter that changes its place keeps what each call gives it, so a call needs no update: a
+network that the call read by position is written as its argument, and `pinned` names it. A
+first node of the function that names no input keeps its parameter in the same way, written as
+its input. A loop until and an empty branch have no input to hold it, so put a node that reads
+it above them. A first node whose parameter is gone needs an input. A call gives a new first
+`Network` parameter nothing until you say so: set or clear the call's `input`, or give the
+parameter by name, after the update_function.
+
+A removed input or parameter that something still reads is refused: update its reader in the
+same edit, or send `renamed_from` if you renamed it. A definition does not take the name of a
+removed one that is still read. A removed parameter takes what each call gave it: `rewired`
+names each read that goes and `dropped` each plain value. Functions cannot call each other in
+a circle. A function's `result` reads a node by name, so to remove that node, set another
+`result` with update_function in the same edit.
+
 What an edit does to the reads around it:
 
 - A node put between two joins the chain: the node below reads it by position. Send
@@ -340,9 +375,12 @@ What an edit does to the reads around it:
 The answer's `rewired` names each read of a node or an input that changed, with what it `was`
 and is `now`; null is a side that reads neither, and a changed plain value is not listed.
 Where both sides would read the same, such as the `$loop_input` of two loops, each also names
-its `loop` or its `function`. `pinned` names each input the edit wrote out, with the read or
-the plain value it wrote. A loop's `carry` is what each pass passes on, and an If's `branch`
-what it gives out. restore_workflow_version undoes an edit.
+its `loop` or its `function`. A read of a removed input or parameter whose name another one
+now has is written `"<name> (removed)"`. `pinned` names each input the edit wrote out, with
+the read or the plain value it wrote. `dropped` names each plain value that a call gave a
+parameter you removed, as `{{"node", "parameter", "value"}}`, and is left out when there is
+none. A loop's `carry` is what each pass passes on, and an If's `branch` what it gives out.
+restore_workflow_version undoes an edit.
 
 ## Running a workflow
 

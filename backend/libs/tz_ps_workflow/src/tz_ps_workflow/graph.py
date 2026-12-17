@@ -8,6 +8,7 @@ from tz_ps_workflow._comparisons import (
     Division,
     Subtraction,
 )
+from tz_ps_workflow._functions import list_functions_in_call_order
 from tz_ps_workflow._graph import (
     CallStep,
     ConditionStep,
@@ -59,6 +60,7 @@ __all__ = [
     "find_input_name",
     "get_annotations",
     "is_by_position",
+    "list_functions_in_call_order",
     "list_node_statuses",
     "list_pass_statuses",
     "list_step_calls",

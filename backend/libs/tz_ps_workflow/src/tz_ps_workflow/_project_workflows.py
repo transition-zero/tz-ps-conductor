@@ -16,6 +16,7 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_workflow._definition_edits import DroppedValue
 from tz_ps_workflow._edit_operations import EditOperation, FinishCheckId
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
@@ -151,13 +152,14 @@ class StoredWorkflow:
 class EditedWorkflow:
     """``given_ids`` holds the id of each node and each finished-when test that the edit added
     and ``stored`` holds, in the order of the operations that added them. ``rewired`` holds
-    each read that another node supplies now, and ``pinned`` each read that the edit wrote out
-    to keep."""
+    each read that another node supplies now, ``pinned`` each read that the edit wrote out to
+    keep, and ``dropped`` each plain value that a call gave a parameter that the edit removed."""
 
     stored: StoredWorkflow
     given_ids: tuple[str | FinishCheckId, ...]
     rewired: tuple[RewiredRead, ...]
     pinned: tuple[Pin, ...]
+    dropped: tuple[DroppedValue, ...]
 
 
 @dataclass(frozen=True)
@@ -296,9 +298,10 @@ class ProjectWorkflows:
         A node that names no input reads what stands above it, so a node put between two joins
         their chain, and one taken out leaves its readers what it read. ``Readers.KEEP`` pins
         the node below a new one to what it read before. Raises ``WorkflowEditError`` for an
-        operation that cannot be applied, for a read by name of a removed node, and for any
-        other read that would change in a node that no operation names. Raises
-        WorkflowChangedError when the workflow moved on, as ``save`` does."""
+        operation that cannot be applied, for a read by name of a removed node, for a read of
+        a removed variable or parameter, and for any other read that would change in a node
+        that no operation names. Raises WorkflowChangedError when the workflow moved on, as
+        ``save`` does."""
         record = self.get_record(name)
         _validate_the_source_version(record.key, record, expected_version_id)
         opened = self.open(name, version_id=expected_version_id)
@@ -309,7 +312,9 @@ class ProjectWorkflows:
             expected_version_id=expected_version_id,
             description=description,
         )
-        return EditedWorkflow(stored, edit.given_ids, edit.reads.rewired, edit.reads.pinned)
+        return EditedWorkflow(
+            stored, edit.given_ids, edit.reads.rewired, edit.reads.pinned, edit.dropped
+        )
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
         """The stored workflow at ``version_id``, the current version by default.

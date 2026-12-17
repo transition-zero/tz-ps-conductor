@@ -1769,9 +1769,9 @@ _FILL_BRANCH = {"end": {"frame": "pick", "branch": "otherwise"}}
             _build_top_ups(),
             "raise-coal",
             "the function 'top-up' reads 'raise-coal' by name as its result, and this edit "
-            "removes 'raise-coal'; leave 'raise-coal' in place, where an update can change what "
-            "it does",
-            None,
+            "removes 'raise-coal'; give the function 'top-up' another result with "
+            "update_function in the same edit",
+            {"op": "update_function", "name": "top-up", "result": _build_read("raise-gas")},
             id="result",
         ),
     ],
@@ -1781,16 +1781,15 @@ def test_a_refused_read_names_a_remedy_that_the_edit_then_takes(
     workflow: Workflow,
     removed: str,
     message: str,
-    remedy: dict[str, Any] | None,
+    remedy: dict[str, Any],
 ) -> None:
     # Arrange
     stored = _store(workflow)
-    update = {"op": "update_node", "id": removed, "set": {"keywords": {"cost_per_mwh": 2}}}
     remove = {"op": "remove_node", "id": removed}
 
     # Act
     refused = _edit(call_tool, stored, remove)
-    taken = _edit(call_tool, stored, *([update] if remedy is None else [remove, remedy]))
+    taken = _edit(call_tool, stored, remove, remedy)
 
     # Assert
     assert refused.is_error
@@ -2918,7 +2917,7 @@ def test_readers_keep_is_refused_where_the_node_below_cannot_hold_a_plain_value(
         ),
     ],
 )
-def test_an_operation_with_no_op_of_the_five_is_refused_naming_them(
+def test_an_operation_with_no_known_op_is_refused_naming_each_one(
     call_tool: CallTool, operation: dict[str, Any]
 ) -> None:
     # Arrange
@@ -2930,7 +2929,8 @@ def test_an_operation_with_no_op_of_the_five_is_refused_naming_them(
     # Assert
     refusal = _read_refusal(result)
     assert (
-        "'op' is one of 'add_node', 'update_node', 'move_node', 'duplicate_node' and 'remove_node'"
+        "'op' is one of 'add_node', 'update_node', 'move_node', 'duplicate_node', "
+        "'remove_node', 'set_inputs', 'add_function', 'update_function' and 'remove_function'"
     ) in refusal
     assert "tag" not in refusal.partition("[type=")[0]
 

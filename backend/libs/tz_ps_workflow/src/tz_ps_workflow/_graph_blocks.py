@@ -130,6 +130,14 @@ def get_step(graph: WorkflowGraph, step_id: str) -> Step:
     return cast(Step, read_blocks(graph)[place.block][place.index])
 
 
+def build_graph_with_step(graph: WorkflowGraph, step_id: str, step: Step) -> WorkflowGraph:
+    """``step`` in the place of the node ``step_id``."""
+    place = get_place(graph, step_id)
+    items = read_blocks(graph)[place.block]
+    new_items = (*items[: place.index], step, *items[place.index + 1 :])
+    return build_graph_with_block(graph, place.block, new_items)
+
+
 def get_position_place(graph: WorkflowGraph, position: Position) -> Place:
     match position:
         case After():
@@ -150,9 +158,13 @@ def get_block_function(graph: WorkflowGraph, block: Block) -> FunctionDefinition
         block = get_place(graph, block.frame_id).block
     if isinstance(block, WorkflowBlock):
         return None
-    function = graph.find_function(block.name)
+    return get_function_named(graph, block.name)
+
+
+def get_function_named(graph: WorkflowGraph, name: str) -> FunctionDefinition:
+    function = graph.find_function(name)
     if function is None:
-        raise BlockNotFoundError(f"the workflow {graph.name!r} has no function {block.name!r}")
+        raise BlockNotFoundError(f"the workflow {graph.name!r} has no function {name!r}")
     return function
 
 

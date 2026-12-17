@@ -86,6 +86,16 @@ class ReadMovedError(WorkflowEditError): ...
 class RemovedNodeReadError(WorkflowEditError): ...
 
 
+class RemovedVariableReadError(WorkflowEditError):
+    """Of a variable of the workflow, or of a parameter of a function."""
+
+
+class RenameSourceError(WorkflowEditError): ...
+
+
+class FunctionStillCalledError(WorkflowEditError): ...
+
+
 class VariableNotFoundError(WorkflowError): ...
 
 

@@ -38,10 +38,14 @@ from tz_ps_http.mcp.tool_support import (
 )
 from tz_ps_http.mcp.workflow_edit_entries import (
     AddedFinishedWhen,
+    AddFunctionEntry,
     AddNodeEntry,
     MoveTestEntry,
     OperationEntry,
+    RemoveFunctionEntry,
     RemoveTestEntry,
+    SetInputsEntry,
+    UpdateFunctionEntry,
     UpdateTestEntry,
 )
 from tz_ps_http.mcp.workflow_edit_operations import build_operations
@@ -62,6 +66,10 @@ _OPERATION_TITLES = {
     "move_node": "move",
     "duplicate_node": "duplicate",
     "remove_node": "remove",
+    "set_inputs": "set the inputs",
+    "add_function": "add",
+    "update_function": "update",
+    "remove_function": "remove",
 }
 
 # Each says that this server lacks a step, and not that the edit is wrong.
@@ -81,11 +89,14 @@ class WorkflowEditWrite(WorkflowWrite):
     no input supplies. An end holds ``loop`` or ``function`` beside the read where both ends
     read the same otherwise, and where two entries name one read of a test: a moved test is
     compared with the test it replaced and with itself. ``pinned`` holds each input the edit
-    wrote out, as ``{node, read, to}``."""
+    wrote out, as ``{node, read, to}``. ``dropped`` holds each plain value that a call gave a
+    parameter that the edit removed, as ``{node, parameter, value}``, and is left out when
+    there is none."""
 
     ids: NotRequired[list[str | dict[str, Any]]]
     rewired: NotRequired[list[dict[str, Any]]]
     pinned: NotRequired[list[dict[str, Any]]]
+    dropped: NotRequired[list[dict[str, Any]]]
 
 
 def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
@@ -98,16 +109,18 @@ def add_workflow_edit_tools(server: MCPServer, cap: ResponseCap) -> None:
         operations: Annotated[list[OperationEntry], Field(min_length=1)],
         title: StorableText | None = None,
     ) -> Annotated[CallToolResult, WorkflowEditWrite]:
-        """Change nodes of a workflow without sending its whole form: add, update, move,
-        duplicate or remove steps, calls, Ifs and loops, and add, update, move or remove
-        finished-when tests. The operations apply in order to ``expected_version_id``, the
-        version_id you last read, are checked once, and save one version; a refusal of any of
-        them saves nothing.
+        """Change part of a workflow without sending its whole form: add, update, move,
+        duplicate or remove steps, calls, Ifs, loops and finished-when tests, set the inputs,
+        and add, update or remove functions. The operations apply in order to
+        ``expected_version_id``, the version_id you last read, are checked once, and save one
+        version; a refusal of any of them saves nothing.
 
         A node added between two joins the chain: the node below, when it names no input,
         reads the new one. Send ``readers`` "keep" to pin that node to what it read before. A
-        removed node leaves its readers what it read. Check ``rewired``, which names every
-        read of a node or an input that changed, not a changed plain value.
+        removed node leaves its readers what it read. A rename is written in every read.
+        Check ``rewired``, which names every read of a node or an input that changed, not a
+        changed plain value, and ``dropped``, which names each plain value that went with a
+        parameter you removed.
         """
         with raise_refusals_as_tool_errors(), raise_check_refusals_as_unsaved():
             validate_the_receipt_fits(cap, workflow)
@@ -143,13 +156,23 @@ def _run_and_locate_edit_refusals(edit: Callable[[], EditedWorkflow]) -> EditedW
 
 def _build_title(operations: Sequence[OperationEntry]) -> str:
     counts = Counter(
-        (_OPERATION_TITLES[operation.op], "test" if _is_of_a_test(operation) else "node")
-        for operation in operations
+        (_OPERATION_TITLES[operation.op], _find_noun(operation)) for operation in operations
     )
     return ", ".join(
-        f"{verb} {count} {noun}{'' if count == 1 else 's'}"
+        verb if noun is None else f"{verb} {count} {noun}{'' if count == 1 else 's'}"
         for (verb, noun), count in counts.items()
     )
+
+
+def _find_noun(operation: OperationEntry) -> str | None:
+    """None for an operation on the whole list of inputs, which is not counted."""
+    match operation:
+        case SetInputsEntry():
+            return None
+        case AddFunctionEntry() | UpdateFunctionEntry() | RemoveFunctionEntry():
+            return "function"
+        case _:
+            return "test" if _is_of_a_test(operation) else "node"
 
 
 def _is_of_a_test(operation: OperationEntry) -> bool:
@@ -160,6 +183,14 @@ def _is_of_a_test(operation: OperationEntry) -> bool:
 
 def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
     reported = Counter((read.owner, read.slot) for read in edited.rewired)
+    dropped = [
+        {
+            "node": value.step_id,
+            "parameter": value.parameter,
+            "value": build_form_read(value.value, is_in_function=False),
+        }
+        for value in edited.dropped
+    ]
     return {
         "ids": [
             {"loop": given.loop_id, "index": given.index}
@@ -183,6 +214,7 @@ def _build_edit_facts(edited: EditedWorkflow) -> dict[str, Any]:
             }
             for pin in edited.pinned
         ],
+        **({"dropped": dropped} if dropped else {}),
     }
 
 
