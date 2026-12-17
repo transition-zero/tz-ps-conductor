@@ -108,8 +108,12 @@ jobs:
           user_pilot_token: >-
             ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
             && secrets.USER_PILOT_TOKEN || '' }}
-          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
-          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
+          newsletter_portal_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_FORM_ID || '' }}
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
@@ -235,8 +239,12 @@ jobs:
           user_pilot_token: >-
             ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
             && secrets.USER_PILOT_TOKEN || '' }}
-          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
-          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
+          newsletter_portal_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_FORM_ID || '' }}
           azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
           azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
           azure_client_secret: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -308,8 +316,12 @@ jobs:
           user_pilot_token: >-
             ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
             && secrets.USER_PILOT_TOKEN || '' }}
-          newsletter_portal_id: ${{ inputs.version != '' && vars.NEWSLETTER_PORTAL_ID || '' }}
-          newsletter_form_id: ${{ inputs.version != '' && vars.NEWSLETTER_FORM_ID || '' }}
+          newsletter_portal_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_PORTAL_ID || '' }}
+          newsletter_form_id: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && vars.NEWSLETTER_FORM_ID || '' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
           apple_id: ${{ secrets.APPLE_ID }}

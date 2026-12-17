@@ -884,6 +884,28 @@ def test_a_nightly_or_unversioned_build_gets_no_userpilot_token(job: str) -> Non
     )
 
 
+@pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
+@pytest.mark.parametrize(
+    ("given", "variable"),
+    [
+        ("newsletter_portal_id", "NEWSLETTER_PORTAL_ID"),
+        ("newsletter_form_id", "NEWSLETTER_FORM_ID"),
+    ],
+)
+def test_a_nightly_or_unversioned_build_gets_no_newsletter_form(
+    job: str, given: str, variable: str
+) -> None:
+    built = _load("desktop.yml")["jobs"][job]
+
+    stamped = _build_call(built)["with"][given]
+
+    assert _compact(stamped) == _compact(
+        "${{ inputs.version != '' && !contains(inputs.version, '-nightly.')"
+        f" && vars.{variable} || '' }}}}"
+    )
+    assert "'-nightly.'" in stamped
+
+
 def test_the_matrix_leaves_windows_and_the_mac_to_the_signing_jobs_when_signing() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
