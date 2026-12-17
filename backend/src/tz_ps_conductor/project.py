@@ -1079,7 +1079,9 @@ class Project:
             raise NetworkNotSolvedError(self.name, name, record.version.status.value)
         values = self._build_version_values(stored)
         held = record.derived_values if derived_values is None else tuple(derived_values)
-        validate_no_measure_needs_a_label(held, values, record.dimensions)
+        validate_no_measure_needs_a_label(
+            (formula.expression for formula in held), values, record.dimensions
+        )
         return DerivedValueResults(
             record,
             build_derived_value_results(
@@ -1139,7 +1141,8 @@ class Project:
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
-        InvalidValueQueryError for a query the network refuses, QueryTooLargeError,
+        InvalidValueQueryError for a query the network refuses, LabelRequiredError for a
+        formula that reads a measure of a network that holds a dimension, QueryTooLargeError,
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
@@ -1150,6 +1153,9 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
+        validate_no_measure_needs_a_label(
+            query.expressions or (query.expression,), values, stored.record.dimensions
+        )
         planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
         )

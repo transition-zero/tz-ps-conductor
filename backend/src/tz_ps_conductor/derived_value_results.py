@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -127,7 +127,7 @@ def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValu
 
 
 def validate_no_measure_needs_a_label(
-    derived_values: Sequence[DerivedValue],
+    formulas: Iterable[str],
     values: VersionValues | None,
     dimensions: Sequence[NetworkDimension],
 ) -> None:
@@ -136,9 +136,9 @@ def validate_no_measure_needs_a_label(
     label, so the formula would answer 0 as if it had read one."""
     if not dimensions or values is None:
         return
-    for held in derived_values:
+    for formula in formulas:
         try:
-            expression = parse_derived_value(held.expression)
+            expression = parse_derived_value(formula)
         except REFUSALS:
             # Its result reports the refusal, as that of any other formula.
             continue

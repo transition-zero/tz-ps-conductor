@@ -22,6 +22,7 @@ from tz_ps_models import (
     VersionId,
     ViewContent,
 )
+from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_value_query
 from tz_ps_models.query_answers import (
@@ -73,7 +74,12 @@ _AGGREGATES_HELD_NUMBERS: Final = 0
 statement groups the version's values inside DuckDB and writes the answer to a file, so
 only DuckDB's own cap is reserved."""
 
-_PERMANENT_FAILURES: Final = (InvalidFormulaError, InvalidValueQueryError, QueryTooLargeError)
+_PERMANENT_FAILURES: Final = (
+    InvalidFormulaError,
+    InvalidValueQueryError,
+    LabelRequiredError,
+    QueryTooLargeError,
+)
 """The failures of a panel that a later firing cannot do better on, so the panel is filed
 as tried. Every other failure leaves the panel for a later firing."""
 
