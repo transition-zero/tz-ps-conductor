@@ -20,8 +20,8 @@ Out of scope:
 - A tool that leaves. The 39 tools stay, with their descriptions, hints and refusals.
 - A sandbox. The script runs in the client's own shell. The proposal for a sandbox is
   "MCP sandbox proposal" in Notion: https://app.notion.com/p/4399ab42b13580e59e23ecbf88fd8f15
-- A shorter tool list. Its measurement is below, and its proposal is in Notion (see
-  **What this part leaves to a later part**).
+- A shorter tool list. Its measurement is below, and its proposal is "MCP tool cut
+  proposal" in Notion: https://app.notion.com/p/4399ab42b13581188244f5ca070c4d58
 
 ## What the measurements showed
 
