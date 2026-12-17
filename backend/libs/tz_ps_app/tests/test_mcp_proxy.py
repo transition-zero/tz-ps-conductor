@@ -9,8 +9,16 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import httpx2
 import pytest
+from mcp.shared.message import SessionMessage
+from mcp.types import JSONRPCNotification, JSONRPCRequest
 from tz_ps_app.__main__ import MCP_PROXY_FAILED_EXIT_CODE, main
+from tz_ps_app.mcp_proxy import (
+    build_relay_user_agent,
+    find_client_name_in_message,
+    set_client_name_on,
+)
 
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
@@ -211,3 +219,91 @@ def test_the_proxy_on_its_own_port_reads_no_storage_config(
 
     # Assert
     assert seen == ["http://127.0.0.1:8081/api/mcp"]
+
+
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        ("claude-code", "tz-ps-conductor-mcp (claude-code)"),
+        ("Visual Studio Code", "tz-ps-conductor-mcp (Visual Studio Code)"),
+        ("a name\rwith a return", "tz-ps-conductor-mcp (a namewith a return)"),
+        ("\n\r\t", "tz-ps-conductor-mcp"),
+        ("n" * 80, f"tz-ps-conductor-mcp ({'n' * 40})"),
+    ],
+)
+def test_the_relay_names_the_client_in_its_user_agent(declared: str, expected: str) -> None:
+    """The server names the client of a tool call from the User-Agent, and this relay's own
+    default names httpx. A control character would otherwise reach a header."""
+    assert build_relay_user_agent(declared) == expected
+
+
+def test_the_relay_reads_the_client_name_from_an_initialize_alone() -> None:
+    # Arrange
+    initialize = SessionMessage(
+        JSONRPCRequest(
+            jsonrpc="2.0",
+            id=1,
+            method="initialize",
+            params={
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": "Cursor", "version": "1"},
+            },
+        )
+    )
+    a_call = SessionMessage(
+        JSONRPCRequest(jsonrpc="2.0", id=2, method="tools/call", params={"name": "list_projects"})
+    )
+
+    # Act / Assert
+    assert find_client_name_in_message(initialize) == "Cursor"
+    assert find_client_name_in_message(a_call) is None
+
+
+def _build_initialize_message(client_name: str) -> SessionMessage:
+    return SessionMessage(
+        JSONRPCRequest(
+            jsonrpc="2.0",
+            id=1,
+            method="initialize",
+            params={
+                "protocolVersion": "2025-06-18",
+                "capabilities": {},
+                "clientInfo": {"name": client_name, "version": "1"},
+            },
+        )
+    )
+
+
+def test_the_relay_gives_its_requests_the_name_the_client_declared() -> None:
+    """The server reads this header to name the client of a tool call, and httpx's own
+    default names httpx."""
+    # Arrange
+    client = httpx2.AsyncClient()
+    a_call = SessionMessage(
+        JSONRPCRequest(jsonrpc="2.0", id=2, method="tools/call", params={"name": "list_projects"})
+    )
+
+    # Act
+    set_client_name_on(client, _build_initialize_message("claude-code"))
+    before_the_call = client.headers["User-Agent"]
+    set_client_name_on(client, a_call)
+
+    # Assert
+    assert before_the_call == "tz-ps-conductor-mcp (claude-code)"
+    assert client.headers["User-Agent"] == before_the_call
+
+
+def test_an_initialize_notification_does_not_name_the_relay_s_client() -> None:
+    """A notification starts no session, so the server counts none for it."""
+    # Arrange
+    notification = SessionMessage(
+        JSONRPCNotification(
+            jsonrpc="2.0",
+            method="initialize",
+            params={"clientInfo": {"name": "Cursor", "version": "1"}},
+        )
+    )
+
+    # Act / Assert
+    assert find_client_name_in_message(notification) is None

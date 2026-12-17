@@ -357,6 +357,7 @@ def test_the_module_holds_only_its_own_names():
     # Assert
     assert completed.returncode == 1
     assert "tests/test_unit.py::test_the_module_holds_only_its_own_names" in completed.stdout
+    assert "1 failed" in completed.stdout
     assert not (tmp_path / "setup.cfg").exists()
 
 
@@ -377,6 +378,95 @@ def test_runs_outside_the_stats_run():
     # Assert
     assert completed.returncode == 1
     assert "tests/test_unit.py::test_runs_outside_the_stats_run" in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_check_refuses_a_run_that_fails_with_no_failing_test(tmp_path: Path) -> None:
+    # Arrange
+    forced_failure = """
+def pytest_sessionfinish(session, exitstatus):
+    session.exitstatus = 1
+"""
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "conftest.py").write_text(forced_failure.lstrip())
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode != 0
+    assert "recorded no failing test" in completed.stderr
+    assert "no test fails under mutmut" not in completed.stdout
+
+
+@_RUNS_MUTMUT
+def test_check_names_a_test_file_that_cannot_be_imported(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "test_broken.py").write_text("import calc.absent\n")
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "calc: 1 tests fail under mutmut" in completed.stdout
+    assert "tests/test_broken.py" in completed.stdout.rpartition("short test summary")[2]
+    assert "whose failure could be listed" not in completed.stderr
+
+
+_TABLE_READER = """
+from pathlib import Path
+
+
+def read_table():
+    return (Path(__file__).parent / "table.json").read_text()
+"""
+
+
+def _write_table(root: Path, value: str) -> None:
+    (root / "src" / "calc" / "table.py").write_text(_TABLE_READER.lstrip())
+    (root / "src" / "calc" / "table.json").write_text(value)
+    (root / "tests" / "test_table.py").write_text(
+        f"from calc.table import read_table\n\n\ndef test_the_table_holds_its_value():\n"
+        f"    assert read_table() == {value!r}\n"
+    )
+
+
+def _read_copied_table(root: Path) -> str:
+    return (root / "mutants" / "src" / "calc" / "table.json").read_text()
+
+
+@_RUNS_MUTMUT
+def test_check_reads_a_data_file_changed_since_the_last_run(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _write_table(tmp_path, '"first"')
+    first = _run_kit(settings, "check")
+    assert first.returncode == 0, first.stdout + first.stderr
+    _write_table(tmp_path, '"second"')
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert _read_copied_table(tmp_path) == '"second"'
+
+
+@_RUNS_MUTMUT
+def test_a_run_reads_a_data_file_changed_since_the_last_run(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _write_table(tmp_path, '"first"')
+    _run_week(settings, tmp_path / "first")
+    _write_table(tmp_path, '"second"')
+
+    # Act
+    _run_week(settings, tmp_path / "second")
+
+    # Assert
+    assert _read_copied_table(tmp_path) == '"second"'
 
 
 @_RUNS_MUTMUT

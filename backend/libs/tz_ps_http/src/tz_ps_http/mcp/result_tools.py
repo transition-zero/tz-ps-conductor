@@ -14,7 +14,6 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     DUALS_NOT_REPORTED,
-    OBJECTIVE_CONSTANT,
     ComponentKey,
     ComponentSelection,
     ComponentType,
@@ -95,7 +94,6 @@ class SummaryGroup(TypedDict):
 
 class ResultsSummary(ResultSource):
     objective: ExtendedFloat | None
-    objective_constant: ExtendedFloat | None
     objective_detail: str | None
     solve_seconds: float | None
     timestep_count: int
@@ -155,10 +153,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         each group answers its ``total`` and its first ``limit`` rows; a group answers
         no rows when the response is full. ``group`` reads one page of one group, from
         ``offset``: ``custom_constraints``, ``global_constraints``, or a component type.
-        ``name_prefix`` narrows the components. ``objective`` is the whole cost the
-        solve minimised, the cost of capacity that exists included, unless the run set
-        ``include_objective_constant``: the solve then holds that cost apart, and you
-        add ``objective_constant`` to ``objective`` for the whole cost. A constraint
+        ``name_prefix`` narrows the components. A constraint
         with a row for each cell answers ``row_count``, how many cells bind and its
         ``top_rows``, the 5 rows with the most cells that bind. ``constraint`` names one
         such constraint and pages every row of it from ``offset``, the row with the most
@@ -168,6 +163,10 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         why the solve reports none, each dual is null and no output series that holds
         a dual is listed. ``series_lengths`` names each output series, to read with
         read_output_series.
+
+        ``objective`` is the whole objective, so the capital cost of the capacity an
+        extendable component already holds is inside it. The solve keeps that part apart,
+        as the version's stored ``objective_constant``, and this number already holds it.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -177,7 +176,6 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             summary: ResultsSummary = {
                 **source,
                 "objective": measurements.objective,
-                "objective_constant": _as_extended_float(record.metadata.get(OBJECTIVE_CONSTANT)),
                 "objective_detail": None if measurements.objective is not None else _NO_OBJECTIVE,
                 "solve_seconds": measurements.solve_seconds,
                 "timestep_count": len(record.timesteps),

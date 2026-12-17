@@ -17,10 +17,15 @@ class CoverageMap:
         self._data = CoverageData(basename=str(data_file))
         self._data.read()
         self._tests_by_line: dict[Path, dict[int, frozenset[str]]] = {}
+        self._executed_by_file: dict[Path, frozenset[int]] = {}
 
     def is_executed(self, file: Path, lines: Iterable[int]) -> bool:
-        executed = set(self._data.lines(str(file)) or ())
-        return any(line in executed for line in lines)
+        return any(line in self._read_executed_lines(file) for line in lines)
+
+    def _read_executed_lines(self, file: Path) -> frozenset[int]:
+        if file not in self._executed_by_file:
+            self._executed_by_file[file] = frozenset(self._data.lines(str(file)) or ())
+        return self._executed_by_file[file]
 
     def list_tests_running(self, file: Path, lines: Iterable[int]) -> set[str]:
         tests_by_line = self._read_tests_by_line(file)

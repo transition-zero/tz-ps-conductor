@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
-from pydantic import Field, StrictBool
+from pydantic import Field, StrictBool, model_validator
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
@@ -18,6 +20,30 @@ MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
 WORKSPACE_FOLDER_NAME = "mcp-workspace"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
+DEFAULT_USAGE_LOOKUP = "https://find.userpilot.io"
+USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"
+USAGE_APP_TOKEN_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_APP_TOKEN"
+_USAGE_EVENTS_BY_WORD = {
+    "1": True,
+    "true": True,
+    "yes": True,
+    "on": True,
+    "0": False,
+    "false": False,
+    "no": False,
+    "off": False,
+}
+_TOKEN_VALUE = re.compile(r"[A-Za-z0-9_.-]+")
+_LOGGED_WARNINGS: set[str] = set()
+
+
+def _log_once(warning: str) -> None:
+    """Every read of a config section validates it again, so one mistake would otherwise log
+    once for each read."""
+    if warning in _LOGGED_WARNINGS:
+        return
+    _LOGGED_WARNINGS.add(warning)
+    logger.warning("%s", warning)
 
 
 class McpConfig(Config):
@@ -47,12 +73,34 @@ class McpConfig(Config):
     """The one folder the tools write an export to. None is the storage root's
     ``mcp-exports`` folder."""
 
+    usage_events: StrictBool = False
+    """True sends the MCP usage events to Userpilot. ``USAGE_EVENTS_ENV_VAR``, when it
+    holds a word this server reads, replaces it, so a launcher can switch it without
+    editing the document. With no token in ``USAGE_APP_TOKEN_ENV_VAR`` nothing is sent,
+    whatever this says."""
+
+    usage_endpoint: str = DEFAULT_USAGE_LOOKUP
+    """The host that answers which ingest address an app token belongs to. The answer names
+    the account's own region, so no setting here chooses between Userpilot's regions."""
+
     max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
     """The most the text of one capped tool response holds. A response must fit the
     tool-output limit of the MCP client in use: the default fits the smallest limit of
     the clients tested so far, which is 25,000 tokens, Claude Code's default, at about 2.5
     characters of numeric JSON for each token. Lower it for a client with a smaller
     limit."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _build_values_with_the_environment(cls, data: Any) -> Any:
+        """A usage value this cannot read is dropped, so the default stands. A refused
+        ``mcp`` section turns every MCP tool off, which no mistake in a telemetry setting
+        may do, in the environment or in the document."""
+        if not isinstance(data, dict):
+            return data
+        values = _build_values_without_unreadable_usage_settings(data)
+        switched = find_switched_usage_events()
+        return values if switched is None else {**values, "usage_events": switched}
 
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
@@ -95,6 +143,48 @@ def _is_overlap(folder: Path, other: Path) -> bool:
 
 def _normalise_folder(folder: Path) -> Path:
     return folder.expanduser().resolve()
+
+
+_USAGE_SETTING_TYPES: tuple[tuple[str, type | tuple[type, ...]], ...] = (
+    ("usage_events", bool),
+    ("usage_endpoint", str),
+)
+
+
+def _build_values_without_unreadable_usage_settings(data: dict[str, Any]) -> dict[str, Any]:
+    values = dict(data)
+    for key, wanted in _USAGE_SETTING_TYPES:
+        if key in values and not isinstance(values[key], wanted):
+            _log_once(f"mcp.{key} holds a value this server cannot read, so its default stands")
+            del values[key]
+    return values
+
+
+def find_switched_usage_events() -> bool | None:
+    """None when the variable is absent, empty or holds a word this cannot read."""
+    raw = os.environ.get(USAGE_EVENTS_ENV_VAR, "").strip().lower()
+    if not raw:
+        return None
+    switched = _USAGE_EVENTS_BY_WORD.get(raw)
+    if switched is None:
+        _log_once(
+            f"{USAGE_EVENTS_ENV_VAR} holds a word this server cannot read, "
+            "so mcp.usage_events is unchanged"
+        )
+    return switched
+
+
+def find_usage_app_token() -> str | None:
+    """None for a token an address cannot carry."""
+    raw = os.environ.get(USAGE_APP_TOKEN_ENV_VAR, "")
+    if not raw.strip():
+        return None
+    # Spaces only: a newline must stay, so that a token holding one is refused.
+    if not _TOKEN_VALUE.fullmatch(raw.strip(" ")):
+        # Never the value: a refused address puts it in the text of the failure it raises.
+        _log_once(f"{USAGE_APP_TOKEN_ENV_VAR} holds a character an address cannot carry")
+        return None
+    return raw.strip(" ")
 
 
 def find_mcp_config() -> McpConfig | None:

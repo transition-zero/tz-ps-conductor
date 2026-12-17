@@ -38,8 +38,7 @@ defaults:
 # own code, so that leg reports and does not hold a night's release back.
 # The platform tests are: Linux on every Python requires-python admits, with the Calliope
 # tests on the floor Python, and Windows and macOS on the floor (owner, 2026-10-26). The macOS tests
-# run on GitHub's macos-15, and wait for the self-hosted Mac, which signs the app: a Mac
-# offline as the nightly starts counts as a failure. A failure opens or updates the tracking issue, labelled
+# run on GitHub's macos-15. A failure opens or updates the tracking issue, labelled
 # nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
 # backend/ci_scripts/nightly_tests_issue.py plans the change. A passing night closes it.
 # Only a real nightly from main touches the issue: a dry run, from any branch, runs the
@@ -106,37 +105,6 @@ jobs:
         working-directory: backend
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-  # Before the tests, so a Mac that is offline fails the night rather than leaving its
-  # leg queued; desktop.yml's mac-runner still fails a nightly whose Mac goes offline
-  # later. GITHUB_TOKEN cannot read runners, hence the secret.
-  mac:
-    needs: plan
-    if: ${{ needs.plan.outputs.skip != 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      online: ${{ steps.check.outputs.online }}
-    steps:
-      - name: Check whether the self-hosted Mac is online
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-        run: |
-          if [[ -z $GH_TOKEN ]]; then
-            echo "::error::RUNNER_STATUS_TOKEN is not set, so the self-hosted Mac cannot be checked."
-            exit 1
-          fi
-          online=$(gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/actions/runners" --jq '
-            .runners[] | select(.status == "online")
-            | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
-          if [[ -n $online ]]; then
-            echo "online=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::The self-hosted Mac is offline, so its tests cannot run and nothing is released tonight."
-            echo "online=false" >> "$GITHUB_OUTPUT"
-            exit 1
-          fi
-
   tests-linux:
     needs: versions
     permissions:
@@ -159,8 +127,7 @@ jobs:
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   tests-macos:
-    needs: [versions, mac]
-    if: ${{ needs.mac.outputs.online == 'true' }}
+    needs: versions
     permissions:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
@@ -208,8 +175,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/e2e.yml
 
-  # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
-  # offline Mac's included, stops the release here.
+  # A job runs only when every job it needs succeeded, so a failed or skipped leg
+  # stops the release here.
   build:
     needs: [plan, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e]
     if: ${{ needs.plan.outputs.skip != 'true' }}
@@ -218,19 +185,18 @@ jobs:
       version: ${{ needs.plan.outputs.version }}
 
   desktop:
-    needs: [plan, build, mac]
+    needs: [plan, build]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/desktop.yml
     with:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
-      macos: ${{ needs.mac.outputs.online == 'true' }}
       # Follows the ref, not dry_run: a dry run from main signs and notarizes without
       # publishing, so signing can be tested before a release.
       sign: ${{ github.ref == 'refs/heads/main' }}
+    # USER_PILOT_TOKEN is left out: a nightly version is stamped with no token, so the
+    # secret would reach a run that cannot use it, a dry run from any branch included.
     secrets:
-      RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-      USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
       CSC_LINK: ${{ secrets.CSC_LINK }}
       CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -358,7 +324,7 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data]
+    needs: [plan, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -376,7 +342,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
           LABEL: nightly-tests
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          MAC: ${{ needs.mac.outputs.online == 'false' && 'offline' || needs.mac.result != 'success' && 'unchecked' || 'online' }}
           LINUX: ${{ needs.tests-linux.result }}
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
@@ -392,7 +357,7 @@ jobs:
           gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
           plan="$RUNNER_TEMP/plan"
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
-            --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
+            --sha "$GITHUB_SHA" --run-url "$RUN_URL" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
             --leg "Drift checks=$DRIFT" --leg "Frontend=$FRONTEND" \
             --leg "Frontend SDK=$FRONTEND_SDK" --leg "End-to-end=$E2E" \
@@ -414,7 +379,7 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data, build, desktop, publish, tracking-issue]
+    needs: [plan, versions, drift, tests-linux, tests-windows, tests-macos, frontend, frontend-sdk, e2e, reads-the-last-release-data, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

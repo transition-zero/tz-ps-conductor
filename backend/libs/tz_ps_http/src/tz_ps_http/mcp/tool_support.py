@@ -12,7 +12,7 @@ from fastapi import Request
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
-from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
+from mcp.types import CallToolResult, Icon, InputRequiredResult, TextContent, ToolAnnotations
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
@@ -50,6 +50,7 @@ from tz_ps_http.mcp.errors import (
     StorageTooSlowError,
     TooManyValuesError,
 )
+from tz_ps_http.mcp.usage_recorder import ToolCallTimer, UsageRecorder
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -110,9 +111,61 @@ _REFUSALS = (
 
 
 class RefusalServer(MCPServer):
+    """``tool_names`` holds every registered tool, so a caller of the usage recorder can
+    tell a tool the registry holds from a name the client invented. ``usage_recorder`` is
+    set once the tools are registered, because the recorder takes those names; None sends
+    no usage event."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # Before the base build, which adds each extension's own tools through add_tool.
+        self.tool_names: set[str] = set()
+        self.usage_recorder: UsageRecorder | None = None
+        super().__init__(*args, **kwargs)
+
+    @override
+    def add_tool(
+        self,
+        fn: Callable[..., Any],
+        name: str | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        annotations: ToolAnnotations | None = None,
+        icons: list[Icon] | None = None,
+        meta: dict[str, Any] | None = None,
+        structured_output: bool | None = None,
+    ) -> None:
+        """``MCPServer.list_tools`` is a coroutine, so this is the one way to read the
+        registry from the synchronous build. The SDK names a tool for its function where
+        ``name`` is None."""
+        super().add_tool(
+            fn,
+            name=name,
+            title=title,
+            description=description,
+            annotations=annotations,
+            icons=icons,
+            meta=meta,
+            structured_output=structured_output,
+        )
+        self.tool_names.add(name or fn.__name__)
+
     @override
     async def call_tool(
         self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None = None
+    ) -> CallToolResult | InputRequiredResult:
+        record = ToolCallTimer(self.usage_recorder, name, context)
+        try:
+            answered = await self._run_tool_with_readable_refusals(name, arguments, context)
+        except Exception as failure:
+            record.record_failure(failure)
+            raise
+        if isinstance(answered, CallToolResult):
+            # An elicitation answers the call again, and that call records its own event.
+            record.record_result(answered)
+        return answered
+
+    async def _run_tool_with_readable_refusals(
+        self, name: str, arguments: dict[str, Any], context: Context[Any, Any] | None
     ) -> CallToolResult | InputRequiredResult:
         """The SDK answers a call its schema refuses with pydantic's own report, which
         names a model no client sent, repeats the input and links to pydantic's site."""

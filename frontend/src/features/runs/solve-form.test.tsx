@@ -120,8 +120,8 @@ const METHODS = [
 			...IN_HIGHS,
 		}),
 		option("include_objective_constant", "boolean", {
-			label: "Include objective constant",
-			default: false,
+			label: "Keep the objective constant out of the solver's objective",
+			default: true,
 		}),
 		option("transmission_losses", "integer", {
 			label: "Transmission losses",
@@ -610,8 +610,8 @@ test("the solver control and the option group read the names the server sends", 
 						...named,
 					}),
 					option("include_objective_constant", "boolean", {
-						label: "Include objective constant",
-						default: false,
+						label: "Keep the objective constant out of the solver's objective",
+						default: true,
 					}),
 				]),
 			],
@@ -640,7 +640,9 @@ test("Advanced holds every option but the solver's choices, HiGHS's first with i
 	const threads = dialog.getByRole("textbox", { name: "Threads" });
 	const add = dialog.getByRole("button", { name: "Add option" });
 	const constant = () =>
-		dialog.queryByRole("switch", { name: "Include objective constant" });
+		dialog.queryByRole("switch", {
+			name: "Keep the objective constant out of the solver's objective",
+		});
 	expect(highs).toHaveAttribute("aria-pressed", "true");
 	expect(
 		threads.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -669,7 +671,7 @@ test("Advanced lists each group's boxes and menus first, then its switches, then
 	await userEvent.click(dialog.getByRole("button", { name: "PyPSA" }));
 	const losses = dialog.getByRole("textbox", { name: "Transmission losses" });
 	const constant = dialog.getByRole("switch", {
-		name: "Include objective constant",
+		name: "Keep the objective constant out of the solver's objective",
 	});
 
 	// Assert

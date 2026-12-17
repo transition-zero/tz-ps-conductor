@@ -308,7 +308,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   `get_config(MyConfig)`. A key no package claims is silently ignored, so a retired key is
   refused by name, as the conductor refuses `warehouse`.
 - **No environment variable overrides a key,** except `TZ_PS_CONDUCTOR_CHECK_RELEASES` over
-  `updates.check_releases` and `TZ_PS_CONDUCTOR_SEED` over `seed.demo_data`. The
+  `updates.check_releases`, `TZ_PS_CONDUCTOR_SEED` over `seed.demo_data` and
+  `TZ_PS_CONDUCTOR_USAGE_EVENTS` over `mcp.usage_events`. **`TZ_PS_CONDUCTOR_USAGE_APP_TOKEN`
+  is the one setting the document cannot hold at all:** the config document is a file a user
+  edits and a support bundle can copy, and a credential does not belong in it. With no token
+  the MCP usage events are off, whatever `mcp.usage_events` says
+  (`docs/specs/2026-12-15-mcp-usage-events-design.md`). **It holds Userpilot's app token, not
+  a Track API key:** a desktop release can carry no write key, because anybody can read the
+  files of an installed app. The
   OpenTelemetry SDK's own `OTEL_*` variables stay live, so `OTEL_SDK_DISABLED=true`
   switches telemetry off even when the document enables it.
 - **Nothing below the composition root reads config.** The root reads it and hands values
@@ -755,6 +762,15 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   reads them only from the version the run authored, never off the solve. The one
   exception is the applied-fixes record (`build_fix_applied_key`), which the runner reads
   off the solve because it decides how that version is written.
+- **`objective` and `objective_constant` keep PyPSA's meaning, and every surface that
+  reports one objective number reports the two added** (owner, 2026-12-16, issue 3255).
+  The solve passes `include_objective_constant` to PyPSA with PyPSA's own current default
+  as the value, which is `True` for PyPSA 1.4, and works no number out again on our side.
+  **A bump of the PyPSA pin to 2.0 moves that value to `False` with it,** in
+  `tz_ps_solver_pypsa/_optimize_call.py` and in the option's default in
+  `tz_ps_pypsa/solve_options.py`, because PyPSA changes its own default there. Only the
+  stored split moves; `find_total_objective` already adds the two, so no published number
+  moves. A reader that publishes one number never adds them itself.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since. **Code that answers a run's network to a client resolves it

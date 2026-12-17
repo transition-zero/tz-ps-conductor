@@ -500,10 +500,9 @@ gh workflow run release.yml --ref main -f bump=minor -f prerelease=rc
 ```
 
 **Signing.** Only the `sign-mac` job in `desktop.yml` signs and notarizes the macOS app,
-on the self-hosted Mac. It names the `release` environment, which holds the signing
+on GitHub's `macos-15` runner. It names the `release` environment, which holds the signing
 secrets and admits only `main`. A dry run from `main` signs and notarizes the
-macOS app but publishes nothing. A dry run from another branch builds it unsigned on
-GitHub's macOS runner.
+macOS app but publishes nothing. A dry run from another branch builds it unsigned.
 
 **Release tags.** A ruleset lets only the release app and the `admin` team create, move or
 delete a `v*` tag. The four jobs that write one (`release` and `prune` in `release.yml`,
@@ -550,9 +549,9 @@ with 3.13, and the frontend, frontend SDK and end-to-end suites; see
 [Continuous integration](#continuous-integration). Only when every one passes does it build
 the wheel and the desktop app for Windows, Linux and macOS. It also runs the tests that read
 a storage root the last published release filled, and reports them, but does not wait on
-them: a night they fail still releases. A failure of any other leg, or a Mac that is
-offline as the nightly starts, releases nothing that night and opens or updates the issue
-labelled `nightly-tests`, which the next passing night closes. A passing night publishes a
+them: a night they fail still releases. A failure of any other leg releases nothing that
+night and opens or updates the issue labelled `nightly-tests`, which the next passing night
+closes. A passing night publishes a
 pre-release `vX.Y.(Z+1)-nightly.YYYYMMDD`, posts the notes to Slack when
 `SLACK_NIGHTLY_WEBHOOK_URL` is set, then deletes the nightlies older than the newest 7,
 with their tags.

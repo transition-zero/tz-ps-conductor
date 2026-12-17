@@ -75,8 +75,8 @@ what it does.
   runs the same legs. Checks on `main` do not stand in for them: they are path-filtered,
   a newer push cancels them, and on `main` Windows, macOS and the newer Pythons run only
   in the nightly. The nightly's `build` needs the same legs, the frontend suites
-  included, but for the leg above, and its macOS leg also waits on the self-hosted Mac
-  check, so a frontend break fails a night before it blocks a release.
+  included, but for the leg above, so a frontend break fails a night before it blocks a
+  release.
   `backend/tests/test_release_workflow.py` fails when the two `build` jobs need other
   legs, a shared leg differs, or the nightly's tracking issue or Slack alert leaves a leg
   out.

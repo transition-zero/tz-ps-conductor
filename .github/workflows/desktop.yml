@@ -4,11 +4,9 @@ name: Desktop
 # its own OS. The installers, their blockmaps and electron-updater's metadata are kept as
 # workflow artifacts; nothing here publishes. release.yml and nightly-release.yml call
 # this workflow and attach those artifacts to the release they create.
-# A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
-# admits only workflows running from main; a PR from this repository or an unsigned call
-# builds it on GitHub's macOS runner instead, and a fork PR gets none. Only sign-mac
-# and sign-windows name the release environment, which holds the signing secrets. A PR
-# reaches this through ci.yml, whose `tests` is the required check.
+# The macOS app is built on GitHub's macos-15, and a fork PR gets none. Only sign-mac and
+# sign-windows name the release environment, which holds the signing secrets and admits
+# only main. A PR reaches this through ci.yml, whose `tests` is the required check.
 on:
   push:
     branches: [main]
@@ -27,20 +25,13 @@ on:
         description: The PEP 440 version stamped into the wheel the app carries
         type: string
         required: true
-      macos:
-        description: Build the macOS app as well as the Windows and Linux ones
-        type: boolean
-        default: true
       sign:
-        description: Sign the Windows app with Artifact Signing, and sign and notarize the macOS app on the self-hosted Mac, in the release environment, which admits only main
+        description: Sign the Windows app with Artifact Signing, and sign and notarize the macOS app, in the release environment, which admits only main
         type: boolean
         default: false
     secrets:
-      RUNNER_STATUS_TOKEN:
-        description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
-        required: false
       USER_PILOT_TOKEN:
-        description: The Userpilot app token, stamped into a release build so its product tips can load
+        description: The Userpilot app token, stamped into a release, release candidate or beta build so its product tips can load; a nightly version is stamped with none
         required: false
       CSC_LINK:
         description: The base64 of the Developer ID Application .p12 that signs a release's macOS app
@@ -78,57 +69,25 @@ defaults:
     shell: bash
 
 jobs:
-  # A queued job waits up to a day for a runner, and timeout-minutes counts only once it
-  # starts, so a release whose Mac is offline would hang rather than fail. A push run is
-  # left to wait. GITHUB_TOKEN cannot read runners, hence the secret.
-  mac-runner:
-    if: inputs.sign && inputs.macos
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Wait up to a minute for the self-hosted Mac to be online
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-        run: |
-          if [[ -z $GH_TOKEN ]]; then
-            echo "::error::RUNNER_STATUS_TOKEN is not set, so the self-hosted Mac cannot be checked."
-            exit 1
-          fi
-          for attempt in {1..7}; do
-            online=$(gh api --paginate "orgs/$GITHUB_REPOSITORY_OWNER/actions/runners" --jq '
-              .runners[] | select(.status == "online")
-              | select(["self-hosted", "macOS", "ARM64"] - [.labels[].name] == []) | .name')
-            if [[ -n $online ]]; then
-              echo "Online: $online"
-              exit 0
-            fi
-            (( attempt < 7 )) && sleep 10
-          done
-          echo "::error::No self-hosted runner labelled self-hosted, macOS, ARM64 came online within a minute."
-          exit 1
-
   package:
     if: >-
       github.event_name != 'pull_request'
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main'
-    runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
+    runs-on: ${{ matrix.os }}
     # A Windows leg runs an update test of about 19 min after a 20 min build; the rest is
     # headroom for a slow hosted runner.
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      # A push builds every OS on the self-hosted Mac, a same-repository pull_request or
-      # an unsigned call on GitHub's macos-15, and a signing call leaves Windows to
-      # sign-windows and the Mac to sign-mac. The Mac's runner group admits only
-      # workflows running from main, which an unsigned dry run need not be. The per-OS
-      # values are in `env`, not a matrix `include`: an include naming an OS the list
-      # leaves out adds that OS back as a job of its own.
+      # A fork's pull_request leaves out macOS, and a signing call leaves Windows to
+      # sign-windows and macOS to sign-mac. The per-OS values are in `env`, not a matrix
+      # `include`: an include naming an OS the list leaves out adds that OS back as a job
+      # of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
-      # the dmg is arm64 only, hence the self-hosted runner's ARM64 label; macos-15 is ARM64 too.
+      # the dmg is arm64 only, as macos-15 is.
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request' && inputs.macos && !inputs.sign) && '["windows-latest", "ubuntu-22.04", "macos-15"]' || github.event_name != 'pull_request' && inputs.sign && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && '["windows-latest", "ubuntu-22.04"]' || inputs.sign && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04", "macos-15"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
@@ -144,8 +103,11 @@ jobs:
         with:
           sign: false
           # A push or same-repository pull_request run reads the repository's secrets
-          # too, so the token is stamped only when a release calls with a version.
-          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          # too, so the token is stamped only when a release, a release candidate or a
+          # beta calls with its version.
+          user_pilot_token: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && secrets.USER_PILOT_TOKEN || '' }}
 
       # A failed app test dumps its backend's Python stacks with py-spy, where it is on the
       # PATH.
@@ -182,8 +144,6 @@ jobs:
             echo "PGPASSWORD=$PGPASSWORD"
           } >> "$GITHUB_ENV"
 
-      # Electron opens no window while the runner's user is switched out, as on the Mac
-      # whenever someone else is at it, so the macOS app is built and signed, not opened.
       - name: Smoke-test the built app
         if: runner.os != 'macOS'
         env:
@@ -270,7 +230,9 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          user_pilot_token: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && secrets.USER_PILOT_TOKEN || '' }}
           azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
           azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
           azure_client_secret: ${{ secrets.AZURE_CLIENT_SECRET }}
@@ -323,9 +285,8 @@ jobs:
           retention-days: 14
 
   sign-mac:
-    needs: mac-runner
-    if: inputs.sign && inputs.macos
-    runs-on: [self-hosted, macOS, ARM64]
+    if: inputs.sign
+    runs-on: macos-15
     environment: release
     # Apple's notarization took over 75 min for the first signed app.
     timeout-minutes: 240
@@ -340,7 +301,9 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          user_pilot_token: >-
+            ${{ inputs.version != '' && !contains(inputs.version, '-nightly.')
+            && secrets.USER_PILOT_TOKEN || '' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}
           apple_id: ${{ secrets.APPLE_ID }}

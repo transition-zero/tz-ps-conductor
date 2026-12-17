@@ -10,6 +10,8 @@ import pytest
 import yaml
 from tz_ps_testing.paths import BACKEND
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _ROOT = BACKEND.parent
 
 pytestmark = pytest.mark.skipif(
@@ -30,7 +32,18 @@ def _announce_script() -> str:
     return str(next(s for s in steps if s.get("name") == "Post the release notes to Slack")["run"])
 
 
-_SCRIPTS = {"alert": _alert_script, "announce": _announce_script}
+def _downloads_script() -> str:
+    workflow = yaml.safe_load(
+        (_ROOT / ".github/workflows/release-downloads.yml").read_text("utf-8")
+    )
+    steps = workflow["jobs"]["post"]["steps"]
+    return str(
+        next(s for s in steps if s.get("name") == "Post the download counts to Slack")["run"]
+    )
+
+
+_SCRIPTS = {"alert": _alert_script, "announce": _announce_script, "downloads": _downloads_script}
+_GH_REPLIES = {"downloads": "[[]]"}
 
 
 _GH_DOWN = "#!/bin/sh\necho 'gh: Server Error (HTTP 502)' >&2\nexit 1\n"
@@ -79,8 +92,10 @@ def _post(
     bin_dir.mkdir()
     called = tmp_path / "curl-args"
     (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
-    (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
+    reply = _GH_REPLIES.get(kind, _RELEASE)
+    (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{reply}\nJSON\n")
     (bin_dir / "sleep").write_text("#!/bin/sh\n")
+    (bin_dir / "jq").write_text("#!/bin/sh\n")
     (bin_dir / "timeout").write_text(
         '#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != gh ]; do shift; done\n'
         '[ $# -gt 0 ] || exit 127\nexec "$@"\n'
@@ -108,12 +123,13 @@ def _post(
         capture_output=True,
         text=True,
         check=True,
+        timeout=TIMEOUT_SECONDS,
     )
     args = called.read_bytes().decode().split("\0")[:-1] if called.exists() else None
     return args, completed.stdout + completed.stderr
 
 
-@pytest.mark.parametrize("kind", ["alert", "announce"])
+@pytest.mark.parametrize("kind", ["alert", "announce", "downloads"])
 @pytest.mark.parametrize("pasted", [" {} ", "{}\n", "\n{}\r\n", "\t{}"])
 def test_a_webhook_pasted_with_stray_whitespace_is_posted_to_the_trimmed_url(
     kind: str, pasted: str, tmp_path: Path
@@ -129,7 +145,7 @@ def test_a_webhook_pasted_with_stray_whitespace_is_posted_to_the_trimmed_url(
     assert args[-1] == url
 
 
-@pytest.mark.parametrize("kind", ["alert", "announce"])
+@pytest.mark.parametrize("kind", ["alert", "announce", "downloads"])
 @pytest.mark.parametrize("webhook", ["", " \t\r\n "])
 def test_an_unset_or_blank_webhook_posts_nothing_and_does_not_fail(
     kind: str, webhook: str, tmp_path: Path

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import re
 import sys
+from collections.abc import Mapping
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
@@ -16,6 +18,9 @@ _PROBE_TIMEOUT_SECONDS = 2.0
 # The SDK's own defaults: a server may hold a response stream open for minutes.
 _RELAY_TIMEOUT = httpx2.Timeout(30.0, read=300.0)
 _MISDIRECTED_REQUEST = 421
+RELAY_AGENT = "tz-ps-conductor-mcp"
+_LONGEST_CLIENT_NAME = 40
+_NAME_CHARACTER = re.compile(r"[^A-Za-z0-9 ._-]")
 
 
 class BackendUnreachableError(Exception):
@@ -38,6 +43,35 @@ class HostNotAllowedError(Exception):
         super().__init__(
             f"Conductor at {url} refuses the host in --url: use 127.0.0.1, localhost or [::1]"
         )
+
+
+def build_relay_user_agent(client_name: str) -> str:
+    """The server names the client of a tool call from the ``User-Agent``, and this relay's
+    own default names httpx. The name is cut to printable characters, because it reaches a
+    header and the client chose it."""
+    readable = _NAME_CHARACTER.sub("", client_name).strip()[:_LONGEST_CLIENT_NAME]
+    return f"{RELAY_AGENT} ({readable})" if readable else RELAY_AGENT
+
+
+def find_client_name_in_message(message: SessionMessage) -> str | None:
+    """The name the client declares in its ``initialize``, which no later message carries."""
+    request = message.message
+    # A notification of the same method starts no session, so the server counts none for it.
+    if getattr(request, "method", None) != "initialize" or getattr(request, "id", None) is None:
+        return None
+    params = getattr(request, "params", None)
+    client_info = params.get("clientInfo") if isinstance(params, Mapping) else None
+    name = client_info.get("name") if isinstance(client_info, Mapping) else None
+    return name if isinstance(name, str) else None
+
+
+def set_client_name_on(client: httpx2.AsyncClient, message: SessionMessage) -> None:
+    """A message that names a client gives this relay's requests their ``User-Agent``. Every
+    other message leaves the header as it stands, because only the ``initialize`` carries the
+    name."""
+    client_name = find_client_name_in_message(message)
+    if client_name is not None:
+        client.headers["User-Agent"] = build_relay_user_agent(client_name)
 
 
 def build_mcp_url(base_url: str) -> str:
@@ -89,6 +123,7 @@ async def _run_message_relay(url: str) -> None:
                 async def write_local_messages_to_remote() -> None:
                     async for message in local_read:
                         if isinstance(message, SessionMessage):
+                            set_client_name_on(client, message)
                             await remote_write.send(message)
                     group.cancel_scope.cancel()
 

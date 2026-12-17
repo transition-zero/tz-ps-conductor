@@ -19,6 +19,7 @@ from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.routes import get_runner_dependency, get_warehouse_dependency
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     NetworkKey,
     ObjectKey,
     RunAttempt,
@@ -190,15 +191,16 @@ def list_as_created_again(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], No
 @pytest.fixture
 def save_solved_network() -> Callable[..., str]:
     """Saves a network of one wind generator, then a version that holds results no solve
-    ran for, and answers that version's id. ``objective`` and ``p_nom_opt`` are what the
-    results hold. ``p`` adds a generator for each name, with those values as its output
-    ``p`` over ``timesteps``."""
+    ran for, and answers that version's id. ``objective``, ``objective_constant`` and
+    ``p_nom_opt`` are what the results hold. ``p`` adds a generator for each name, with
+    those values as its output ``p`` over ``timesteps``."""
 
     def save(
         project: str = "aus",
         network: str = "grid",
         *,
         objective: float = 10.0,
+        objective_constant: float = 0.0,
         p_nom_opt: float = 5.0,
         timesteps: tuple[str, ...] = ("t0",),
         p: Mapping[str, Sequence[float]] | None = None,
@@ -218,7 +220,7 @@ def save_solved_network() -> Callable[..., str]:
         write_solved_handover(
             handover,
             timesteps=timesteps,
-            metadata={OBJECTIVE: objective},
+            metadata={OBJECTIVE: objective, OBJECTIVE_CONSTANT: objective_constant},
             series={
                 SeriesIdentity("Generator", "wind", "p_nom_opt"): [p_nom_opt],
                 **{SeriesIdentity("Generator", name, "p"): held for name, held in p.items()},
@@ -266,7 +268,7 @@ def solve_network(
 def letter_case_network() -> Network:
     """Three buses with no line between them, two named ``bus A`` and ``bus a``, each with
     a load and a generator of its own price. ``build B`` is extendable and holds 20 MW at a
-    capital cost of 10, so the objective holds 200 for capacity that exists. ``co2_cap``
+    capital cost of 10, so the solve holds 200 apart as the objective constant. ``co2_cap``
     binds nothing."""
     built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     built.timesteps = ["t0", "t1", "t2"]
