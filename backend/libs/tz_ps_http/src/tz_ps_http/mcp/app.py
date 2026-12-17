@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -11,6 +12,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from tz_ps_http.cross_site import LOOPBACK_NAMES
 from tz_ps_http.mcp.server import McpSettings, build_mcp_server
+from tz_ps_http.mcp.usage_sender import UsageSender
 
 MCP_PATH = "/api/mcp"
 # A web page the browser serves from any other origin is refused with 403, and a Host
@@ -32,13 +34,29 @@ class McpApp:
 
     server: MCPServer
     routes: list[BaseRoute]
+    usage_sender: UsageSender | None = None
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
-        """The host app's lifespan enters this; a route on its router has no lifespan
-        of its own."""
-        async with self.server.session_manager.run():
-            yield
+        """The host app's lifespan enters this; a route on its router has no lifespan of its
+        own. The usage worker's stop is blocking, so it goes to a worker thread."""
+        if self.usage_sender is not None:
+            self.usage_sender.start()
+        try:
+            async with self.server.session_manager.run():
+                yield
+        finally:
+            if self.usage_sender is not None:
+                await _stop_the_usage_sender(self.usage_sender)
+
+
+async def _stop_the_usage_sender(sender: UsageSender) -> None:
+    """A stop is blocking only while a worker runs, so a sender whose worker never started
+    needs no thread of its own: a machine with no thread left would raise for one."""
+    if sender.is_worker_running:
+        await asyncio.to_thread(sender.stop)
+    else:
+        sender.stop()
 
 
 def build_mcp_app(settings: McpSettings) -> McpApp:
@@ -51,7 +69,9 @@ def build_mcp_app(settings: McpSettings) -> McpApp:
         stateless_http=True,
         transport_security=_TRANSPORT_SECURITY,
     )
-    return McpApp(server=server, routes=list(starlette_app.routes))
+    return McpApp(
+        server=server, routes=list(starlette_app.routes), usage_sender=settings.usage_sender
+    )
 
 
 class McpEncodingMiddleware:

@@ -10,7 +10,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 
-from mcp.server import MCPServer
 from mcp.server.apps import Apps
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -117,6 +116,8 @@ from tz_ps_http.mcp.tool_support import (
     read_until_ended,
     validate_current_version,
 )
+from tz_ps_http.mcp.usage_recorder import UsageMiddleware, UsageRecorder
+from tz_ps_http.mcp.usage_sender import UsageSender
 from tz_ps_http.mcp.version_tools import add_version_tools
 from tz_ps_http.schemas import MAX_PAGE_LIMIT, VersionTitle
 
@@ -154,6 +155,7 @@ class McpSettings:
     chart_view: str | None = None
     map_view: str | None = None
     allows_deletes: bool = False
+    usage_sender: UsageSender | None = None
 
 
 class ListedNetwork(NamedVersion):
@@ -278,7 +280,7 @@ class ImportState(TypedDict):
     dropped_warnings: int
 
 
-def build_mcp_server(settings: McpSettings) -> MCPServer:
+def build_mcp_server(settings: McpSettings) -> RefusalServer:
     server = RefusalServer(
         SERVER_NAME,
         instructions=_build_instructions(settings),
@@ -794,7 +796,18 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     add_export_tools(server, settings.export_folder)
     add_reference_resources(server)
     add_prompts(server, settings.import_folder)
+    _record_usage(server, settings.usage_sender)
     return server
+
+
+def _record_usage(server: RefusalServer, sender: UsageSender | None) -> None:
+    """After every tool is added, so the recorder's closed set of tool names is the whole
+    registry."""
+    if sender is None:
+        return
+    recorder = UsageRecorder(sender, server.tool_names)
+    server.usage_recorder = recorder
+    server.middleware.append(UsageMiddleware(recorder))
 
 
 def _build_extensions(settings: McpSettings) -> list[Apps]:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -22,11 +23,15 @@ from tz_ps_http.mcp.config import (
     MCP_OWN_PORT,
     McpConfig,
     find_mcp_config,
+    find_usage_app_token,
     validate_export_folder,
     validate_import_folder,
 )
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
 from tz_ps_http.mcp.server import McpSettings
+from tz_ps_http.mcp.usage_channel import SERVER_PAGE, ChannelSettings, UsageChannel
+from tz_ps_http.mcp.usage_identity import read_usage_user_id
+from tz_ps_http.mcp.usage_sender import UsageSender, is_secure_endpoint
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +63,8 @@ class _ListenerServer(uvicorn.Server):
 
 def build_mcp_settings(chart_view: str | None = None, map_view: str | None = None) -> McpSettings:
     config = get_config(McpConfig)
-    root = get_config(StorageConfig).resolved_root_path
+    storage = get_config(StorageConfig)
+    root = storage.resolved_root_path
     staging = root / IMPORT_STAGING_DIRECTORY
     import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
     validate_import_folder(import_folder, staging)
@@ -79,7 +85,33 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
         chart_view=chart_view,
         allows_deletes=config.allow_deletes,
         map_view=map_view,
+        usage_sender=build_usage_sender(config, storage.state_path),
     )
+
+
+def build_usage_sender(config: McpConfig, state_path: Path) -> UsageSender | None:
+    """None when the switch is off, when the environment holds no app token, and when the
+    endpoint is not an HTTPS one: an event Userpilot cannot accept is one the server must
+    not collect, and a plain HTTP request would put the app token on the wire."""
+    if not config.usage_events:
+        return None
+    if not is_secure_endpoint(config.usage_endpoint):
+        logger.warning("mcp.usage_endpoint is not an https address, so usage events are off")
+        return None
+    app_token = find_usage_app_token()
+    if app_token is None:
+        return None
+    stop = threading.Event()
+    channel = UsageChannel(
+        ChannelSettings(
+            lookup_url=config.usage_endpoint,
+            app_token=app_token,
+            user_id=read_usage_user_id(state_path),
+            page=SERVER_PAGE,
+        ),
+        stop.is_set,
+    )
+    return UsageSender(channel.write_event, stop=stop)
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:
