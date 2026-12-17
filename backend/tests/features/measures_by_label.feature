@@ -158,7 +158,7 @@ Feature: Measures of one label
 
   Scenario: A values query of several formulas is refused where one reads a measure of a network with stochastic scenarios
     Given the scenarios network is solved
-    When the measures query POST /values:query {"expressions": ["sum(Generator.capital_cost)", "sum(opex(Generator))"]} is sent
+    When the measures query POST /values:query {"expressions": ["Generator.capital_cost", "opex(Generator)"], "group_by": ["component"]} is sent
     Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
 
   Scenario: A values query of inputs alone still answers for a network with stochastic scenarios
@@ -279,3 +279,8 @@ Feature: Measures of one label
     When the measures job runs
     Then the stored network names a measures file under "run_values_by_label"
     And the stored network names no measures file under "run_values"
+
+  Scenario: A measures query that names a measure the framework does not declare answers that and not the label
+    Given the scenarios network is solved
+    When the measures query POST /results/measures:query {"measures": ["bogus"], "group_by": []} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "validation-failed"

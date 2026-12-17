@@ -129,6 +129,7 @@ export * from './derivedValueCells.ts';
 export * from './derivedValueCellsDimensionsItem.ts';
 export * from './derivedValueCheck.ts';
 export * from './derivedValueComparison.ts';
+export * from './derivedValueCoordinateParameter.ts';
 export * from './derivedValueResult.ts';
 export * from './derivedValueResults.ts';
 export * from './descriptionComparison.ts';

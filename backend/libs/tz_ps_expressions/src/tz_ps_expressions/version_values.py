@@ -167,27 +167,33 @@ class VersionValues:
         """
         if not self._labels:
             return self
-        coordinates = dict(self._coordinates)
-        named: set[str] = set()
+        coordinates = read_formula_labels(expression, self._labels, self._coordinates)
+        labelled = self.build_at_labels(coordinates)
+        labelled._validate_results_are_labelled(expression)
+        labelled._validate_filters_compare_no_member(expression)
+        return labelled
+
+    def _validate_filters_compare_no_member(self, expression: Expression) -> None:
+        """A filter compares the plain value of an input, so at a label where a component
+        holds a member of that input it would select by a value the read does not use."""
         for reference in iterate_references(expression):
+            every = Selection(reference.component_type, (), reference.position, end=reference.end)
             for wanted in reference.filters:
-                if wanted.step is not None or wanted.key not in self._labels:
+                if wanted.step is not None or wanted.key in self._labels:
                     continue
-                _validate_names_one_label(wanted, self._labels[wanted.key])
-                key = wanted.values[0]
-                if coordinates.get(wanted.key, key) != key:
-                    source = "this formula" if wanted.key in named else "the request"
+                if self._is_output(reference.component_type, wanted.key):
+                    continue
+                found = self.find_member_read(
+                    reference.component_type, wanted.key, self._lookup.list_matches(every)
+                )
+                if found is not None and found[1]:
                     raise ConstraintCheckError(
-                        f"`{wanted.key}` is `{key}` here and `{coordinates[wanted.key]}` in "
-                        f"{source}. One formula reads one label of `{wanted.key}`.",
+                        f"`{wanted.key}` takes a value of its own at the label this read "
+                        f"names, and a filter cannot compare `{wanted.key}` in a read at a "
+                        "label yet. Remove the filter, or select the components by name.",
                         wanted.position,
                         wanted.end,
                     )
-                coordinates[wanted.key] = key
-                named.add(wanted.key)
-        labelled = self.build_at_labels(coordinates)
-        labelled._validate_results_are_labelled(expression)
-        return labelled
 
     def _validate_results_are_labelled(self, expression: Expression) -> None:
         unnamed = next((name for name in self._labels if name not in self._coordinates), None)
@@ -197,12 +203,12 @@ class VersionValues:
         for part in (expression, *(expansion for _, expansion in expansions)):
             for call in iterate_calls(part):
                 if is_measure(self.framework, call.function):
-                    raise _build_unlabelled_error(unnamed, call.position, call.end)
+                    raise UnlabelledReadError(unnamed, call.position, call.end)
             for reference in iterate_references(part):
                 if not isinstance(reference, Quantity):
                     continue
                 if self._is_a_result_read(reference):
-                    raise _build_unlabelled_error(unnamed, reference.position, reference.end)
+                    raise UnlabelledReadError(unnamed, reference.position, reference.end)
 
     def _is_a_result_read(self, reference: Quantity) -> bool:
         """Whether the solve wrote what ``reference`` reads. A variable reads its solved
@@ -464,16 +470,12 @@ class VersionValues:
 class UnlabelledReadError(ConstraintCheckError):
     def __init__(self, dimension: str, position: int, end: int) -> None:
         super().__init__(
-            f"This network holds a result for each label of `{dimension}`. Name one, as in "
-            f'`Type[{dimension}="…"]`, or send it with the request.',
+            f"This network holds each result and each measure once for each label of "
+            f'`{dimension}`. Name one, as in `Type[{dimension}="…"]`.',
             position,
             end,
         )
         self.dimension = dimension
-
-
-def _build_unlabelled_error(dimension: str, position: int, end: int) -> UnlabelledReadError:
-    return UnlabelledReadError(dimension, position, end)
 
 
 def _build_name_filters(component_type: str, names: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -594,6 +596,38 @@ def build_member_series(document: Mapping[str, Any]) -> frozenset[tuple[str, str
         if (parameter.get("value_kind") == ValueKind.SERIES or "length" in parameter)
         and find_member_name(str(parameter.get("attribute", ""))) is not None
     )
+
+
+def read_formula_labels(
+    expression: Expression,
+    labels: Mapping[str, Collection[str]],
+    coordinates: Mapping[str, str],
+) -> dict[str, str]:
+    """``coordinates``, the labels of a request, with the label ``expression`` names in a
+    filter for each dimension of ``labels``, which holds the keys of each dimension.
+
+    Raises ConstraintCheckError where a filter on a dimension is not an equality, names a
+    label the dimension does not hold, or names another label than the formula or the
+    request names for that dimension."""
+    read = dict(coordinates)
+    named: set[str] = set()
+    for reference in iterate_references(expression):
+        for wanted in reference.filters:
+            if wanted.step is not None or wanted.key not in labels:
+                continue
+            _validate_names_one_label(wanted, labels[wanted.key])
+            key = wanted.values[0]
+            if read.get(wanted.key, key) != key:
+                source = "this formula" if wanted.key in named else "the request"
+                raise ConstraintCheckError(
+                    f"`{wanted.key}` is `{key}` here and `{read[wanted.key]}` in "
+                    f"{source}. One formula reads one label of `{wanted.key}`.",
+                    wanted.position,
+                    wanted.end,
+                )
+            read[wanted.key] = key
+            named.add(wanted.key)
+    return read
 
 
 def _validate_names_one_label(wanted: Filter, keys: Collection[str]) -> None:

@@ -198,6 +198,6 @@ def label_reads_then_the_request_answers(
     if slug is None:
         return
     problem = label_reads_response.json()
-    assert problem["type"] == f"/problems/{slug}"
+    assert problem["type"] == f"/problems/{slug}", problem
     for named in ast.literal_eval(f"({names},)") if names else ():
-        assert named in problem["detail"]
+        assert named in problem["detail"], problem

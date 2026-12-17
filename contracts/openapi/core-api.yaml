@@ -322,6 +322,25 @@ components:
         with 422 `unknown-label`. A value that is not `dimension=key`, and a dimension
         named twice, are refused with 422 `validation-failed`. The `ETag` of a read
         digests it, so two reads that differ only in it never share one.
+    DerivedValueCoordinate:
+      name: coordinate
+      in: query
+      required: false
+      schema:
+        type: array
+        items: {type: string, pattern: '^[^=]+=.+$'}
+      style: form
+      explode: true
+      description: >-
+        One label of a dimension the network holds, as `{dimension}={key}`. It may be
+        repeated, once for each dimension. Each formula is then worked out at that
+        label: an input reads the value it takes there, and a result and a measure read
+        what the solve wrote for it. A network that holds a dimension holds each result
+        and each measure once for each label and never on its own, so a read that leaves
+        out a dimension is refused with 422 `label-required`. A dimension the network
+        does not hold is refused with 422 `unknown-dimension`, and a key its dimension
+        does not hold with 422 `unknown-label`. A value that is not `dimension=key`, and
+        a dimension named twice, are refused with 422 `validation-failed`.
     RunId:
       name: id
       in: path
@@ -7750,6 +7769,11 @@ paths:
             `expressions` together,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
+            On a network that holds a dimension, a formula that reads a result or a
+            measure names one label of each dimension in a filter, as
+            `Type[dimension="key"]`. One that names none answers
+            `/problems/label-required`, where the version holds results and the
+            formula has no other problem. A formula of inputs alone needs no label.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9112,7 +9136,7 @@ paths:
           required: false
           schema: {type: string}
           description: Read this version rather than the one holding the latest results.
-        - $ref: '#/components/parameters/Coordinate'
+        - $ref: '#/components/parameters/DerivedValueCoordinate'
       responses:
         '200':
           description: The derived values.
@@ -9172,7 +9196,7 @@ paths:
           required: false
           schema: {type: string}
           description: Read this version rather than the one holding the latest results.
-        - $ref: '#/components/parameters/Coordinate'
+        - $ref: '#/components/parameters/DerivedValueCoordinate'
       requestBody:
         required: true
         content:
@@ -11040,7 +11064,7 @@ paths:
         measure the server does not keep, answers its problem in place of a value.
         `coordinate` is read as `GET …/results/derived-values` reads it.
       parameters:
-        - $ref: '#/components/parameters/Coordinate'
+        - $ref: '#/components/parameters/DerivedValueCoordinate'
       responses:
         '200':
           description: The derived values.
@@ -11097,7 +11121,7 @@ paths:
         pause in typing. `coordinate` is read as `GET …/results/derived-values`
         reads it.
       parameters:
-        - $ref: '#/components/parameters/Coordinate'
+        - $ref: '#/components/parameters/DerivedValueCoordinate'
       requestBody:
         required: true
         content:

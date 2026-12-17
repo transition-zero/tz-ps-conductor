@@ -52,7 +52,6 @@ from tz_ps_models import (
     ValueKind,
 )
 from tz_ps_models.attribute_names import find_member_name
-from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -125,22 +124,21 @@ def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValu
     )
 
 
-def validate_formulas_name_their_labels(
-    formulas: Iterable[str], values: VersionValues | None
-) -> None:
-    """Raises LabelRequiredError where a formula reads a result or a measure of a network
-    that holds a dimension and names no label of it. Such a network holds each of them
-    once for each label and none under no label, so the formula would answer 0 as if it
-    had read one. Every other problem of a formula is left for its plan to report."""
-    if values is None:
-        return
+def find_unlabelled_dimension(
+    formulas: Iterable[str], values: VersionValues, problem: str
+) -> str | None:
+    """The dimension a formula of ``formulas`` must name a label of, where ``problem`` is the
+    plan's refusal of that formula for naming none. None for every other refusal, so a
+    formula with a problem of its own reports that problem."""
     for formula in formulas:
         try:
             values.build_at_labels_of(parse_derived_value(formula))
         except UnlabelledReadError as unlabelled:
-            raise LabelRequiredError(None, unlabelled.dimension) from None
+            if unlabelled.message == problem:
+                return unlabelled.dimension
         except (ConstraintSyntaxError, ConstraintCheckError):
             continue
+    return None
 
 
 def build_derived_value_results(

@@ -88,6 +88,7 @@ class NetworkLookup:
         self._network = network
         self._by_type: dict[str, dict[str, ComponentModel]] = {}
         self._has_series = True
+        self._takes_labels = True
 
     @classmethod
     def build_without_series(cls, network: NetworkModel) -> NetworkLookup:
@@ -97,8 +98,20 @@ class NetworkLookup:
         lookup._has_series = False
         return lookup
 
+    @classmethod
+    def build_for_constraints(cls, network: NetworkModel | None) -> NetworkLookup:
+        """A lookup that refuses a filter on a dimension of the network: a custom
+        constraint is written into the solve once and reads no label."""
+        lookup = cls(network)
+        lookup._takes_labels = False
+        return lookup
+
     def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
-        return _list_name_errors(reference, self._build_labels())
+        labels = self._build_labels()
+        if not self._takes_labels:
+            refused = _list_refused_labels(reference, labels)
+            return refused or _list_name_errors(reference, {})
+        return _list_name_errors(reference, labels)
 
     def _build_labels(self) -> dict[str, frozenset[str]]:
         """The keys of each dimension the network holds. A filter on one of them names a
@@ -155,7 +168,7 @@ class NetworkLookup:
         return _Matches(names, len(held))
 
     def _build_admission(self, wanted: Filter) -> Callable[[ComponentModel], bool]:
-        if wanted.step is None and wanted.key in self._build_labels():
+        if self._takes_labels and wanted.step is None and wanted.key in self._build_labels():
             return lambda component: True
         if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS:
             named = frozenset(wanted.values)
@@ -298,6 +311,22 @@ def _list_name_errors(
             message = build_unknown_quantity_message(declared.name, f"{declared.name}.{named}")
             errors.insert(0, ExpressionProblem(message, position, end))
     return errors
+
+
+def _list_refused_labels(
+    found: Reference, labels: dict[str, frozenset[str]]
+) -> list[ExpressionProblem]:
+    return [
+        ExpressionProblem(
+            "A custom constraint cannot name a label yet, as "
+            f'`{found.component_type}[{wanted.key}="…"]` does. Remove `{wanted.key}` from '
+            "the filter.",
+            wanted.position,
+            wanted.end,
+        )
+        for wanted in found.filters
+        if wanted.step is None and wanted.key in labels
+    ]
 
 
 def _list_label_errors(wanted: Filter, keys: frozenset[str]) -> list[ExpressionProblem]:

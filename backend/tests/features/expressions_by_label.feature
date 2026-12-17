@@ -67,6 +67,59 @@ Feature: Formulas of one label
       | low  | 1.7   |
       | high | 0.85  |
 
+  # Solar holds 0, 0.5, 1 and 0.2 and gas the default 1 in each of the 4 timesteps, so the
+  # plain sum is 1.7 + 4. Only solar holds a member, so the read takes the member for solar
+  # and the plain value for gas.
+  Scenario Outline: A derived value reads a member series only some of the components hold
+    Given in "high" the gas price Generator "solar" has a p_max_pu of [0.0, 0.25, 0.5, 0.1]
+    And the scenarios network is solved
+    When the derived value sum(Generator.p_max_pu) is calculated from <path>?coordinate=scenario=<key>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers <total>
+
+    Examples:
+      | path                                 | key  | total |
+      | /results/derived-values:calculate    | low  | 5.7   |
+      | /results/derived-values:calculate    | high | 4.85  |
+      | /runs/{run}/derived-values:calculate | low  | 5.7   |
+      | /runs/{run}/derived-values:calculate | high | 4.85  |
+
+  Scenario Outline: A derived value reads a member that is one number where the plain value is a series
+    Given in "high" the gas price Generator "solar" has a p_max_pu of 0.5
+    And the scenarios network is solved
+    When the derived value sum(Generator.p_max_pu) is calculated from /results/derived-values:calculate?coordinate=scenario=<key>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers <total>
+
+    Examples:
+      | key  | total |
+      | low  | 5.7   |
+      | high | 6     |
+
+  Scenario Outline: A values query reads a member series only some of the components hold
+    Given in "high" the gas price Generator "solar" has a p_max_pu of [0.0, 0.25, 0.5, 0.1]
+    And the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(Generator[scenario=\"<key>\"].p_max_pu)"} is sent
+    Then the HTTP request answers 200 as application/json
+    And the values body answers the one value <total>
+
+    Examples:
+      | key  | total |
+      | low  | 5.7   |
+      | high | 4.85  |
+
+  Scenario Outline: A values query reads a member that is one number where the plain value is a series
+    Given in "high" the gas price Generator "solar" has a p_max_pu of 0.5
+    And the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(Generator[scenario=\"<key>\"].p_max_pu)"} is sent
+    Then the HTTP request answers 200 as application/json
+    And the values body answers the one value <total>
+
+    Examples:
+      | key  | total |
+      | low  | 5.7   |
+      | high | 6     |
+
   Scenario Outline: The derived values a network holds are worked out at the stochastic scenario named
     Given the scenarios network holds the derived value "cost" as sum(Generator.p * Generator.marginal_cost)
     And the scenarios network is solved
@@ -264,3 +317,59 @@ Feature: Formulas of one label
     Given the scenarios network is solved
     When the measures query POST /values:query {"expression": "Generator[scenario=\"low\"].p + Generator[scenario=\"high\"].p"} is sent
     Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "`scenario`"
+
+  Scenario Outline: A values query on a network that is not solved answers that before it asks for a label
+    Given the scenarios network is saved
+    When the measures query POST /values:query {"expression": "<formula>"} is sent
+    Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
+
+    Examples:
+      | formula              |
+      | Generator.p          |
+      | sum(opex(Generator)) |
+
+  Scenario Outline: A values query whose formula has a problem of its own answers that problem and not the label
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expression": "<formula>"} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "<problem>"
+
+    Examples:
+      | formula                      | problem                            |
+      | capacity_factor(1)           | `capacity_factor` takes components |
+      | opex(Generator.p)            | `opex` takes components            |
+      | sum(Generator.p, over=bogus) | `over` takes `components` or `time` |
+
+  Scenario Outline: A derived value whose formula has a problem of its own answers the same problem at a stochastic scenario
+    Given the scenarios network is solved
+    When the derived value <formula> is calculated from /results/derived-values:calculate?coordinate=scenario=low
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers a problem that names "<problem>"
+
+    Examples:
+      | formula                      | problem                            |
+      | capacity_factor(1)           | `capacity_factor` takes components |
+      | opex(Generator.p)            | `opex` takes components            |
+      | sum(Generator.p, over=bogus) | `over` takes `components` or `time` |
+
+  Scenario Outline: A filter on an input that holds a member is refused in a read at a stochastic scenario that holds one
+    Given the scenarios network is solved
+    When the derived value sum(Generator[marginal_cost > 80].p_nom_opt) is calculated from <path>?coordinate=scenario=high
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers a problem that names "a filter cannot compare `marginal_cost`"
+
+    Examples:
+      | path                                 |
+      | /results/derived-values:calculate    |
+      | /runs/{run}/derived-values:calculate |
+
+  Scenario Outline: A filter on an input still answers where the stochastic scenario or the input holds no member
+    Given the scenarios network is solved
+    When the derived value <formula> is calculated from /results/derived-values:calculate?coordinate=scenario=<key>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers <total>
+
+    Examples:
+      | formula                                      | key  | total |
+      | sum(Generator[marginal_cost > 80].p_nom_opt) | low  | 0     |
+      | sum(Generator[marginal_cost > 50].p_nom_opt) | low  | 1     |
+      | sum(Generator[capital_cost >= 0].p_nom_opt)  | high | 6     |

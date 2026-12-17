@@ -930,7 +930,8 @@ What is built so far differs from the list in four ways:
 - One formula reads one label of each dimension. `VersionValues` holds the labels, and no reference holds a coordinate of its own. A filter `Type[dimension="key"]` selects no component and must name the label of the request. A formula that names two labels of one dimension is a check problem. So a formula cannot yet take the difference between two labels.
 - The derived-value routes take `coordinate`, and a values query takes the label from its formula. `values:query` and the check and preview routes take no `coordinates` of their own yet, and the stored form of a query does not include them.
 - A read of derived values that names no label is refused as a whole on a network with a value dimension (`label-required`), as section 6.2 words it for the routes. Inside a formula it is a check problem.
-- A filter on an input attribute that has members still compares the plain value (change 5).
+- A filter on an input attribute is refused in a read at a label where a component holds a member of that attribute at the label, until change 5 is built: the filter would compare the plain value. A filter on an attribute with no member at the label answers as before.
+- A custom constraint that names a label is refused at its check and at a save.
 
 The client check in `frontend-sdk/src/expressions/check.ts` and the name checks in `frontend/src/features/expressions/names-check.ts` read dimension names from the framework description.
 

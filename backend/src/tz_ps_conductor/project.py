@@ -149,8 +149,8 @@ from tz_ps_conductor.derived_value_results import (
     build_derived_value_results,
     build_reference_preview,
     build_stored_version_values,
+    find_unlabelled_dimension,
     read_version_series,
-    validate_formulas_name_their_labels,
 )
 from tz_ps_conductor.dimension_edits import (
     DimensionsCheck,
@@ -165,6 +165,7 @@ from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DerivedValuesNotSupportedError,
+    InvalidFormulaError,
     InvalidLabelRemovalError,
     NetworkNotSolvedError,
     ProjectMismatchError,
@@ -1152,7 +1153,8 @@ class Project:
         NetworkNotSolvedError for one reading a result the version does not hold,
         InvalidValueQueryError for a query the network refuses, LabelRequiredError for a
         formula that reads a result or a measure of a network that holds a dimension and
-        names no label of it, QueryTooLargeError,
+        names no label of it, where the version holds the result and the formula has no
+        other problem, QueryTooLargeError,
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
@@ -1163,10 +1165,17 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        validate_formulas_name_their_labels(query.expressions or (query.expression,), values)
-        planned = read_value_plan(
-            stored, values, query, self._projects.planned_reads, self._projects.read_limits
-        )
+        try:
+            planned = read_value_plan(
+                stored, values, query, self._projects.planned_reads, self._projects.read_limits
+            )
+        except InvalidFormulaError as refusal:
+            dimension = find_unlabelled_dimension(
+                query.expressions or (query.expression,), values, refusal.problems[0].message
+            )
+            if dimension is None:
+                raise
+            raise LabelRequiredError(None, dimension) from None
         return planned._replace(run_values_revision=revision)
 
     def read_planned_values(self, planned: PlannedValues) -> GroupedValues:

@@ -182,7 +182,7 @@ class PyPSAFramework(Framework):
         return NetworkLookup(network)
 
     def find_constraint_lookup(self, network: NetworkModel | None) -> NetworkLookup:
-        return NetworkLookup(network)
+        return NetworkLookup.build_for_constraints(network)
 
     @property
     def supports_build_years(self) -> bool:
