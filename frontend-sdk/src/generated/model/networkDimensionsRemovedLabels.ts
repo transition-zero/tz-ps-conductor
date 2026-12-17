@@ -59,7 +59,9 @@
  * `dimensions` leaves out must be named here, or the write is refused,
  * so a client that read an older version cannot remove a label it never
  * saw. A member of a removed label is removed in the same version. A key
- * the network does not hold is ignored, so a repeat of a removal that
- * landed changes nothing.
+ * that the network does not hold and `dimensions` does not send is
+ * ignored, so a repeat of a removal that landed changes nothing. A key
+ * that `dimensions` also sends is refused, whether the network holds it
+ * or not.
  */
 export type NetworkDimensionsRemovedLabels = {[key: string]: string[]};
