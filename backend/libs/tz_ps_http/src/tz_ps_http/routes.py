@@ -115,8 +115,11 @@ from tz_ps_models import (
     build_run_facts,
     validate_storable_text,
 )
-from tz_ps_models.attribute_names import find_member_name
-from tz_ps_models.effective_values import validate_coordinates
+from tz_ps_models.effective_values import (
+    validate_coordinates,
+    validate_one_label_for_each_dimension,
+)
+from tz_ps_models.errors import LabelNamedTwiceError
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import build_body_value_query, build_filter_conditions
@@ -481,26 +484,19 @@ CoordinateQuery = Annotated[dict[str, str], Depends(parse_coordinate_query)]
 def _validate_one_label_for_each_dimension(
     attributes: Iterable[str], coordinates: Mapping[str, str], location: tuple[str, ...]
 ) -> None:
-    """Refuses an attribute that names a label of a dimension ``coordinates`` names too:
-    the read would otherwise look for a member of that member and answer nothing."""
-    for attribute in attributes:
-        member = find_member_name(attribute)
-        named = [] if member is None else [name for name, _ in member.coordinates]
-        twice = next((name for name in named if name in coordinates), None)
-        if twice is not None:
-            raise RequestValidationError(
-                [
-                    {
-                        "type": "value_error",
-                        "loc": location,
-                        "msg": (
-                            f"Value error, {attribute!r} names a label of the dimension "
-                            f"{twice!r}, which a coordinate names too"
-                        ),
-                        "input": attribute,
-                    }
-                ]
-            )
+    try:
+        validate_one_label_for_each_dimension(attributes, coordinates)
+    except LabelNamedTwiceError as refused:
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": location,
+                    "msg": f"Value error, {refused}",
+                    "input": refused.attribute,
+                }
+            ]
+        ) from refused
 
 
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]

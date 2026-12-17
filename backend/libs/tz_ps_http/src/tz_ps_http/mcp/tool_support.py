@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypedDict, TypeVar, override
+from typing import Annotated, Any, NoReturn, TypedDict, TypeVar, override
 
 import anyio
 from fastapi import Request
@@ -13,7 +13,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     EmptyIdempotencyKeyError,
@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId, VersionInfo
+from tz_ps_models.errors import LabelNamedTwiceError, LabelRequiredError
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
@@ -77,6 +78,16 @@ _NAMED_SERIES_REFUSALS = 10
 _VALUE_ERROR_PREFIX = "Value error, "
 
 _Read = TypeVar("_Read")
+
+Coordinates = Annotated[
+    dict[str, str] | None,
+    Field(
+        description=(
+            'One label of each dimension: {"scenario": "high"} is the stochastic scenario '
+            "whose key is high. get_network answers the keys."
+        )
+    ),
+]
 
 _REFUSALS = (
     McpError,
@@ -244,6 +255,20 @@ def validate_current_version(owner: Project, network: str, expected: str) -> Ver
 
 def as_version_id(version_id: str | None) -> VersionId | None:
     return None if version_id is None else VersionId(version_id)
+
+
+@contextmanager
+def raise_label_refusals_naming_coordinates() -> Iterator[None]:
+    """For a tool that takes ``coordinates``: the library's refusal names no argument."""
+    try:
+        yield
+    except LabelRequiredError as refused:
+        raise McpError(
+            f"{refused}; pass coordinates, which name one label of each dimension by its "
+            "key, and get_network answers the keys"
+        ) from refused
+    except LabelNamedTwiceError as refused:
+        raise McpError(f"{refused}; name the label in one of the two") from refused
 
 
 def get_declared_type(spellings: ComponentTypeSpellings, type_name: str) -> ComponentType:

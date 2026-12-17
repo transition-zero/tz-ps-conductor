@@ -513,7 +513,7 @@ def test_a_group_s_page_cut_to_the_byte_cap_reads_its_group_once(
     reads: list[int] = []
 
     def count_the_read(*arguments: Any) -> Any:
-        reads.append(arguments[-1])
+        reads.append(arguments[-2].limit)
         return read(*arguments)
 
     monkeypatch.setattr(result_tools, "_build_component_group", count_the_read)

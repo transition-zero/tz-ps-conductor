@@ -5,7 +5,12 @@ from itertools import combinations
 from typing import TYPE_CHECKING
 
 from tz_ps_models.attribute_names import build_member_name, find_member_name
-from tz_ps_models.errors import LabelRequiredError, UnknownDimensionError, UnknownLabelError
+from tz_ps_models.errors import (
+    LabelNamedTwiceError,
+    LabelRequiredError,
+    UnknownDimensionError,
+    UnknownLabelError,
+)
 from tz_ps_models.parameter import ValueType
 
 if TYPE_CHECKING:
@@ -26,6 +31,20 @@ def validate_coordinates(
             raise UnknownDimensionError(name)
         if dimension.find_label(key) is None:
             raise UnknownLabelError(name, key)
+
+
+def validate_one_label_for_each_dimension(
+    attributes: Iterable[str], coordinates: Mapping[str, str]
+) -> None:
+    """Raises LabelNamedTwiceError for an attribute that names a label of a dimension
+    ``coordinates`` names too: the read would otherwise look for a member of that member
+    and answer nothing."""
+    for attribute in attributes:
+        member = find_member_name(attribute)
+        named = [] if member is None else [name for name, _ in member.coordinates]
+        twice = next((name for name in named if name in coordinates), None)
+        if twice is not None:
+            raise LabelNamedTwiceError(attribute, twice)
 
 
 def list_member_brackets(coordinates: Mapping[str, str]) -> list[str]:

@@ -29,12 +29,14 @@ from tz_ps_models import (
     VersionId,
     list_global_constraint_names,
 )
+from tz_ps_models.effective_values import validate_one_label_for_each_dimension
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING, serialize_json_number
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_runner.fold import build_run_result
 
 from tz_ps_conductor import NetworkNotSolvedError, Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.label_reads import build_result_at_labels, validate_result_labels
 from tz_ps_http.mcp.errors import (
     ConstraintHasNoCellsError,
     ConstraintNotFoundError,
@@ -46,11 +48,13 @@ from tz_ps_http.mcp.errors import (
 )
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
+    Coordinates,
     ResponseCap,
     build_result,
     calculate_next_offset,
     calculate_response_bytes,
     get_declared_type,
+    raise_label_refusals_naming_coordinates,
     raise_refusals_as_tool_errors,
 )
 
@@ -136,6 +140,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         constraint: str | None = None,
         limit: Annotated[int, Field(ge=1, le=MAX_SUMMARY_PAGE)] = 20,
         offset: Annotated[int, Field(ge=0)] = 0,
+        coordinates: Coordinates = None,
     ) -> Annotated[CallToolResult, ResultsSummary]:
         """Summarise a solve's results: the objective, each constraint, and each
         component's output constants, with no series' values.
@@ -160,11 +165,19 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         why the solve reports none, each dual is null and no output series that holds
         a dual is listed. ``series_lengths`` names each output series, to read with
         read_output_series.
+
+        ``coordinates`` is required for a network that holds a dimension, such as
+        stochastic scenarios: a network that holds a dimension holds each result once for
+        each label, so a read that names no label is refused. The summary
+        is then of the results at those labels, each output under its attribute's own
+        name. The objective is of the whole solve.
         """
-        with raise_refusals_as_tool_errors():
+        at_labels = coordinates or {}
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
-            build = _build_group_reader(owner, network, record, name_prefix)
+            validate_result_labels(at_labels, record.dimensions)
+            build = _build_group_reader(owner, network, record, name_prefix, at_labels)
             measurements = RunMeasurements.build_from_metadata(record.metadata)
             summary: ResultsSummary = {
                 **source,
@@ -215,6 +228,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         component_names: Annotated[list[str], Field(min_length=1, max_length=MAX_NAMED_ROWS)],
         limit: Annotated[int, Field(ge=1, le=MAX_TIMESTEP_PAGE)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
+        coordinates: Coordinates = None,
     ) -> Annotated[CallToolResult, OutputSeriesPage]:
         """Read the values of one output ``attribute`` of up to 20 named components of one
         ``component_type``, over one window of timesteps. read_input_series reads an
@@ -231,9 +245,17 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         The count of components times ``limit`` has a cap, 3,000 unless the server sets
         another, and a refusal names the ``limit`` it permits. Pass ``next_offset`` back
         as ``offset`` while it is not null.
+
+        ``coordinates`` is required for a network that holds a dimension: a network that
+        holds a dimension holds each result once for each label, so an ``attribute`` that
+        names no label is refused. An ``attribute`` written as
+        ``attribute[dimension=key]`` names the label itself and takes no coordinate of
+        that dimension.
         """
-        with raise_refusals_as_tool_errors():
+        at_labels = coordinates or {}
+        with raise_refusals_as_tool_errors(), raise_label_refusals_naming_coordinates():
             cap.validate_value_count(len(component_names), limit)
+            validate_one_label_for_each_dimension([attribute], at_labels)
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
@@ -248,6 +270,7 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
                 component_names=component_names,
                 offset=offset,
                 limit=limit,
+                coordinates=at_labels,
             )
             body = json.loads(b"".join(read.iterate_json()))
             values = body["series"].get(declared.url_token, {}).get(attribute, {})
@@ -460,7 +483,11 @@ def _read_results_model(
 
 
 def _build_group_reader(
-    owner: Project, network: str, record: NetworkRecord, name_prefix: str
+    owner: Project,
+    network: str,
+    record: NetworkRecord,
+    name_prefix: str,
+    coordinates: Mapping[str, str],
 ) -> Callable[[str, int, int], SummaryGroup]:
     version_id = record.version.version_id
     types = _list_component_groups(record)
@@ -478,7 +505,12 @@ def _build_group_reader(
     def build(group: str, offset: int, count: int) -> SummaryGroup:
         if group in types:
             return _build_component_group(
-                owner, network, version_id, types[group], name_prefix, offset, count
+                owner,
+                network,
+                version_id,
+                types[group],
+                ComponentSelection(types[group].name, name_prefix, count, offset),
+                coordinates,
             )
         held = read_constraints()[group]
         rows = held[offset : offset + count]
@@ -523,31 +555,34 @@ def _build_component_group(
     network: str,
     version_id: VersionId,
     declared: ComponentType,
-    name_prefix: str,
-    offset: int,
-    count: int,
+    selection: ComponentSelection,
+    coordinates: Mapping[str, str],
 ) -> SummaryGroup:
-    page = owner.get_network_no_series(
-        network,
-        version_id=version_id,
-        components=ComponentSelection(declared.name, name_prefix, count, offset),
-    )
+    offset = selection.offset
+    page = owner.get_network_no_series(network, version_id=version_id, components=selection)
     assert page.component_total is not None  # a selected read always counts its matches
     token = declared.url_token
     names = [body["name"] for body in page.bodies]
     outputs: dict[str, dict[str, Any]] = {name: {} for name in names}
     lengths: dict[str, dict[str, int]] = {name: {} for name in names}
     if names:
-        for key, parameters in build_run_result(page.results_model).result_parameters.items():
+        result = build_result_at_labels(
+            build_run_result(page.results_model), coordinates, page.record.dimensions
+        )
+        for key, parameters in result.result_parameters.items():
             for parameter in parameters:
                 if parameter.value_kind is ValueKind.CONSTANT and parameter.values.size == 1:
                     outputs[key.name][parameter.attribute] = serialize_json_number(
                         float(parameter.values[0])
                     )
         index = owner.get_output_series_index(
-            network, version_id=version_id, url_tokens=(token,), component_names=names
+            network,
+            version_id=version_id,
+            url_tokens=(token,),
+            component_names=names,
+            coordinates=coordinates,
         )
-        single_values = owner.read_single_value_outputs_as_stored(index)
+        single_values = owner.read_single_value_outputs_as_stored(index, coordinates=coordinates)
         for attribute, by_component in single_values.get(token, {}).items():
             for component, value in by_component.items():
                 outputs[component][attribute] = value

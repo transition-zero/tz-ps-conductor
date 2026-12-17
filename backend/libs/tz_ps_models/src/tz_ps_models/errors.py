@@ -386,6 +386,16 @@ class LabelRequiredError(ModelsError):
         self.dimension = dimension
 
 
+class LabelNamedTwiceError(ModelsError):
+    def __init__(self, attribute: str, dimension: str) -> None:
+        super().__init__(
+            f"{attribute!r} names a label of the dimension {dimension!r}, which a coordinate "
+            "names too"
+        )
+        self.attribute = attribute
+        self.dimension = dimension
+
+
 def _describe_constraint_problem(problem: ConstraintProblem) -> str:
     where = "" if problem.position is None else f" (at position {problem.position})"
     return f"{problem.name!r} {problem.message}{where}"

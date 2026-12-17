@@ -9,8 +9,14 @@ from tz_ps_models.effective_values import (
     find_effective_name,
     find_effective_value,
     validate_coordinates,
+    validate_one_label_for_each_dimension,
 )
-from tz_ps_models.errors import LabelRequiredError, UnknownDimensionError, UnknownLabelError
+from tz_ps_models.errors import (
+    LabelNamedTwiceError,
+    LabelRequiredError,
+    UnknownDimensionError,
+    UnknownLabelError,
+)
 from tz_ps_models.parameter import ValueKind, ValueType
 
 _SCENARIOS = NetworkDimension(
@@ -196,6 +202,25 @@ class TestTheCoordinatesOfARead:
     def test_a_coordinate_on_a_network_with_no_dimension_is_refused(self) -> None:
         with pytest.raises(UnknownDimensionError, match="'scenario'"):
             validate_coordinates({"scenario": "high"}, [])
+
+
+class TestAnAttributeReadBesideCoordinates:
+    def test_a_member_of_a_dimension_a_coordinate_names_is_refused(self) -> None:
+        with pytest.raises(LabelNamedTwiceError, match="which a coordinate names too") as refused:
+            validate_one_label_for_each_dimension(
+                ["cost", "cost[scenario=high]"], {"scenario": "low"}
+            )
+
+        assert (refused.value.attribute, refused.value.dimension) == (
+            "cost[scenario=high]",
+            "scenario",
+        )
+
+    def test_a_member_of_a_dimension_no_coordinate_names_is_taken(self) -> None:
+        validate_one_label_for_each_dimension(["cost[scenario=high]"], {"period": "2030"})
+
+    def test_a_plain_name_is_taken(self) -> None:
+        validate_one_label_for_each_dimension(["cost"], {"scenario": "low"})
 
 
 class TestTheValueAComponentHoldsForALabel:

@@ -19,7 +19,13 @@ from tz_ps_conductor.dependencies import get_warehouse
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "iberia", "network": "zonal"}
 _KEY = NetworkKey(project="iberia", name="zonal")
-_DISCARDING_TOOLS = ("remove_components", "set_timesteps", "slice_timesteps", "restore_version")
+_DISCARDING_TOOLS = (
+    "remove_components",
+    "remove_labels",
+    "set_timesteps",
+    "slice_timesteps",
+    "restore_version",
+)
 
 
 def _text(result: CallToolResult) -> str:
@@ -112,6 +118,15 @@ _EDITS: dict[str, dict[str, Any]] = {
         ]
     },
     "set_timesteps": {"timesteps": ["a", "b"]},
+    "set_dimensions": {
+        "dimensions": [
+            {
+                "name": "scenario",
+                "labels": [{"name": "Low"}, {"name": "High"}],
+                "data": {"weight": [0.4, 0.6]},
+            }
+        ]
+    },
     "slice_timesteps": {"keep": ["t1", "t2"]},
     "update_constraints": {
         "set": [{"name": "solar_cap", "expression": "sum(Generator.p_nom) <= 500"}]
@@ -454,7 +469,8 @@ def test_the_instructions_name_the_tools_that_discard_data_and_say_to_confirm(
 
     # Assert
     assert (
-        "remove_components, set_timesteps and slice_timesteps discard data the next version "
+        "remove_components, remove_labels, set_timesteps and slice_timesteps discard data "
+        "the next version "
         "does not hold, and restore_version replaces the current inputs: before you call "
         "one, tell the user what it discards and confirm."
     ) in instructions
