@@ -221,7 +221,8 @@ Feature: Measures of one label
   Scenario: A solve of a network with stochastic scenarios keeps every measure for each of them
     When the scenarios network is solved
     Then the solved network holds every measure PyPSA declares
-    And the stored measures hold the stochastic scenarios "scenario=high" and "scenario=low" and no other
+    # The network has no line and no storage, so three measures hold no row.
+    And the stored rows of each measure but "congestion_rent", "optimal_energy_capacity", "installed_energy_capacity" name the stochastic scenarios "scenario=high" and "scenario=low" and no other
 
   Scenario: A network with stochastic scenarios names its measures file under a key of its own
     When the scenarios network is solved
