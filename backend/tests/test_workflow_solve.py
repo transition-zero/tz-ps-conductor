@@ -1,18 +1,21 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import RunRequest, StorageConfig
+from tz_ps_datawarehouse import RunRequest, StorageConfig, build_solved_network_writer
 from tz_ps_models import (
+    DimensionLabel,
     FailureReason,
     HandoverInput,
     HandoverTarget,
     InvalidSolveParamsError,
     LogSource,
+    NetworkDimension,
     NetworkRef,
     NetworkStatus,
     ObjectKey,
@@ -21,6 +24,7 @@ from tz_ps_models import (
     UnknownFrameworkError,
     WorkflowRunStatus,
 )
+from tz_ps_models.run_values import RunValuesQuery
 from tz_ps_ports import (
     InProcessStepRecorder,
     NetworkHandover,
@@ -29,17 +33,24 @@ from tz_ps_ports import (
     SolverDependencies,
     SolveRequest,
 )
-from tz_ps_runner import SolverRegistry
+from tz_ps_runner import HandoverSpace, SolverRegistry
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run, list_step_keys_and_statuses
 from tz_ps_testing.workflow_steps import append_component_values, append_solve_result
-from tz_ps_workflow import Var, Workflow, WorkflowRun, get_workflow_run
+from tz_ps_workflow import Output, Var, Workflow, WorkflowRun, get_workflow_run
 from tz_ps_workflow._durable_runs import WorkflowEngine
-from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, solve
+from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, save, solve
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
 from tz_ps_conductor import dependencies, get_object_store, get_runner
-from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.dependencies import (
+    get_config,
+    get_measures_retry_token,
+    get_warehouse,
+    get_workflow_run_executor,
+    get_workflow_run_store,
+)
+from tz_ps_conductor.measures_backfill import MEASURES_JOB, MeasuresBackfill
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -49,7 +60,14 @@ _HOURS = 24
 _LOAD_MWH = 23 * 60.0 + 100.0
 
 
-def _save_one_bus(gas_mw: float) -> None:
+_SCENARIOS = NetworkDimension(
+    name="scenario",
+    labels=(DimensionLabel(key="low", name="Low"), DimensionLabel(key="high", name="High")),
+    data={"weight": (0.5, 0.5)},
+)
+
+
+def _save_one_bus(gas_mw: float, dimensions: tuple[NetworkDimension, ...] = ()) -> None:
     """One bus, 24 hours, a load that peaks at 100 MW, and one gas generator."""
     Project.create("Demo")
     network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
@@ -59,6 +77,7 @@ def _save_one_bus(gas_mw: float) -> None:
     load_mw = [60.0 + 40.0 * (hour == 18) for hour in range(_HOURS)]
     network.add_component("Load", "demand", bus="bus", p_set=load_mw)
     network.add_component("Generator", "gas", bus="bus", p_nom=gas_mw, marginal_cost=50.0)
+    network.dimensions = dimensions
     network.save(title="v1")
 
 
@@ -152,6 +171,112 @@ def test_the_recorded_result_of_the_solve_keeps_its_run_values(tmp_path: Path) -
     assert isinstance(output, SolveResult)
     supply = output.network.calculate_derived_value("sum(supply(Generator))")
     assert float(supply.values[0, 0]) == pytest.approx(_LOAD_MWH)
+
+
+def _save_a_network_whose_stochastic_scenarios_differ() -> None:
+    """Gas costs 60 in "low" and 100 in "high", so the cost of running it differs by
+    stochastic scenario."""
+    Project.create("Demo")
+    network = Network(name="one-bus", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    network.project_name = "Demo"
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(4))
+    network.add_component("Bus", "bus")
+    network.add_component("Load", "demand", bus="bus", p_set=1.0)
+    network.add_component("Generator", "gas", bus="bus", p_nom=10.0, marginal_cost=60.0)
+    network.dimensions = (_SCENARIOS,)
+    network.get_component_handle("Generator", "gas").set_member(
+        "marginal_cost", 100.0, scenario="high"
+    )
+    network.save(title="v1")
+
+
+def _run_the_measures_job() -> None:
+    handovers = HandoverSpace(
+        get_object_store(), build_solved_network_writer(get_config(StorageConfig))
+    )
+    backfill = MeasuresBackfill(
+        get_warehouse(), get_runner().solvers, handovers, get_measures_retry_token()
+    )
+    while backfill.run_scheduled_job(MEASURES_JOB.name):
+        pass
+
+
+def _list_git_names_of_run_values(version: str) -> list[str]:
+    """The tree entries and refs that hold run values under any name. Written out, and not
+    imported: the names an app released before stochastic scenarios reads are among them."""
+    root = Path(get_config(StorageConfig).resolved_root_path)
+    (repository,) = {path.parent for path in root.rglob(".git")}
+
+    def run_git(*arguments: str) -> list[str]:
+        return subprocess.run(
+            ["git", "-C", str(repository), *arguments], capture_output=True, check=True, text=True
+        ).stdout.splitlines()
+
+    entries = run_git("ls-tree", "-r", "--name-only", version)
+    refs = run_git("for-each-ref", "--format=%(refname)", "refs/tz-ps-warehouse/")
+    return [name for name in (*entries, *refs) if "run_values" in name or "run-values" in name]
+
+
+def _read_opex(coordinates: dict[str, str]) -> list[float]:
+    table = Project.get("Demo").read_run_values(
+        "one-bus", RunValuesQuery(names=frozenset({"opex"}), coordinates=coordinates)
+    )
+    return [group.total for group in table.groups]
+
+
+def _run_solve_and_save() -> WorkflowRun:
+    workflow = (
+        Workflow("solve-and-save")
+        .add_network_variable("base", framework="pypsa")
+        .add_step("load", load, Var("base"))
+        .add_step("solve", solve)
+        .add_step("save", save, Output("solve").network, as_new_version_of=Var("base"))
+    )
+    base = NetworkRef(project="Demo", name="one-bus")
+    return get_finished_run(workflow.run(project=RUN_PROJECT, base=base), seconds=TIMEOUT_SECONDS)
+
+
+def test_the_solve_of_a_network_with_stochastic_scenarios_keeps_no_run_values_in_its_output() -> (
+    None
+):
+    """A solve step names its run values under the key an app released before stochastic
+    scenarios reads, and that app adds the rows of every stochastic scenario."""
+    # Arrange
+    _save_a_network_whose_stochastic_scenarios_differ()
+
+    # Act
+    run = _run_solve_and_save()
+
+    # Assert
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    output = run.get_step_output("solve")
+    assert isinstance(output, SolveResult)
+    assert output.is_feasible
+    assert not output.network.has_run_values
+    written = _list_keys_under(f"workflow-run/{run.run_id}")
+    assert [key for key in written if "run_values" in key] == []
+
+
+def test_a_version_saved_from_such_a_solve_gets_its_measures_for_each_stochastic_scenario() -> None:
+    # Arrange
+    _save_a_network_whose_stochastic_scenarios_differ()
+    run = _run_solve_and_save()
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    saved = str(Project.get("Demo").get_network_record("one-bus").version.version_id)
+    assert _list_git_names_of_run_values(saved) == []
+
+    # Act
+    _run_the_measures_job()
+
+    # Assert
+    assert _list_git_names_of_run_values(saved) == [
+        f"refs/tz-ps-warehouse/run-values-by-label/{saved}"
+    ]
+    (low,) = _read_opex({"scenario": "low"})
+    (high,) = _read_opex({"scenario": "high"})
+    assert low == pytest.approx(4 * 60.0)
+    assert high == pytest.approx(4 * 100.0)
+    assert _read_opex({}) == []
 
 
 def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(
