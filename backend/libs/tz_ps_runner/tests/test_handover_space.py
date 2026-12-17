@@ -11,6 +11,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
 )
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
+    AmbiguousRunValuesKeyError,
     FailureReason,
     HandoverInput,
     HandoverKeys,
@@ -259,13 +260,16 @@ class TestTheRunValuesOfANetworkThatHoldsADimension:
         assert keys.run_values_by_label is None
 
     def test_a_handover_names_its_run_values_under_one_key(self) -> None:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as refused:
             HandoverKeys(
                 topology=ObjectKey("t.json"),
                 series=ObjectKey("s.parquet"),
                 run_values=ObjectKey("r.parquet"),
                 run_values_by_label=ObjectKey("l.parquet"),
             )
+
+        (error,) = refused.value.errors()
+        assert isinstance(error["ctx"]["error"], AmbiguousRunValuesKeyError)
 
     @pytest.mark.parametrize("kind", ["input", "target"])
     def test_the_stored_run_holds_no_run_values_key_for_that_app_to_read(self, kind: str) -> None:
