@@ -13,16 +13,13 @@ from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     FailureReason,
     MethodAvailability,
-    NetworkKey,
     NetworkStatus,
-    RunValueKind,
 )
 from tz_ps_runner import JobStatus, SolveRun
 
 from tests.steps.network_dimensions import ScenariosContext, _build_scenarios, _network_of
 from tests.support.held_values import normalise_held_value
 from tests.support.waits import wait_until
-from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -344,16 +341,6 @@ def stochastic_then_every_result_is_a_member(
         for key in (first, second)
     }
     assert set(names) == wanted
-
-
-@then("the solved network holds no measures")
-def stochastic_then_no_measures(
-    scenarios_context: ScenariosContext, stochastic_solve_context: StochasticSolveContext
-) -> None:
-    solved = _solved_of(stochastic_solve_context)
-    key = NetworkKey(project=scenarios_context.project_name, name=solved.name)
-    held = get_warehouse().networks.list_run_value_names(key, version_id=solved.version)
-    assert [name for name in held if name.kind is RunValueKind.MEASURE] == []
 
 
 @then("the solved network reports no result of a global constraint")

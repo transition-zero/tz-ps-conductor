@@ -54,7 +54,9 @@ from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    DimensionLabel,
     MeasureFailure,
+    NetworkDimension,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -1387,19 +1389,46 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         build_solved_handover: Callable[..., Any],
         version_id: VersionId,
+        measure: str = "revenue",
     ) -> None:
         added = build_solved_handover(
-            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
-            computed_measures=("revenue",),
-            prefix="measures/run-1",
+            run_values=[("measure", measure, "Generator", "gas", None, None, 70.0)],
+            computed_measures=(measure,),
+            prefix=f"measures/{measure}",
         ).handover.run_values
         warehouse.update_run_values(KEY, added, version_id=version_id)
 
     @staticmethod
     def _list_run_values_refs(root: Path) -> list[str]:
-        return [ref for ref, _ in _git.list_refs(root, _git.RUN_VALUES_REFS_PREFIX)]
+        return [
+            ref
+            for ref, _ in _git.list_refs(
+                root, _git.RUN_VALUES_REFS_PREFIX, _git.RUN_VALUES_BY_LABEL_REFS_PREFIX
+            )
+        ]
 
-    def test_deleting_the_network_deletes_them(
+    @pytest.fixture(params=[False, True], ids=["no dimension", "a dimension"])
+    def holds_a_dimension(self, request: pytest.FixtureRequest) -> bool:
+        return bool(request.param)
+
+    @staticmethod
+    def _build_network(holds_a_dimension: bool) -> NetworkModel:
+        network = _network()
+        if holds_a_dimension:
+            network.set_dimensions(
+                [
+                    NetworkDimension(
+                        name="scenario",
+                        labels=(
+                            DimensionLabel(key="low", name="Low"),
+                            DimensionLabel(key="high", name="High"),
+                        ),
+                    )
+                ]
+            )
+        return network
+
+    def test_a_network_with_no_dimension_keeps_them_under_the_ref_it_had(
         self,
         tmp_path: Path,
         warehouse: GitJsonNetworkWarehouse,
@@ -1408,7 +1437,231 @@ class TestRunValuesAddedToAVersionGoWithIt:
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
+        first = warehouse.add(self._build_network(False), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == [
+            f"refs/tz-ps-warehouse/run-values/{first.version_id}"
+        ]
+
+    def test_a_network_that_holds_a_dimension_keeps_them_under_a_ref_of_its_own(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == [
+            f"refs/tz-ps-warehouse/run-values-by-label/{first.version_id}"
+        ]
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
+    def test_a_ref_of_the_other_name_is_not_read_for_a_network_that_holds_a_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+        planted = tmp_path / "planted.parquet"
+        planted.write_bytes(b"rows that name no label")
+        _git.write_run_values_ref(
+            tmp_path,
+            str(first.version_id),
+            planted,
+            expected=_git.UNBORN,
+            holds_a_dimension=False,
+        )
+        planted.unlink()
+
+        # Act
+        found = _git.find_run_values_sha(tmp_path, str(first.version_id))
+
+        # Assert
+        assert found is None
+        assert warehouse.list_run_value_names(KEY) == []
+
+    def test_a_ref_of_the_other_name_does_not_hide_the_file_of_a_network_that_holds_a_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+        held = _git.find_run_values_blob(tmp_path, str(first.version_id))
+        assert held is not None
+        planted = tmp_path / "planted.parquet"
+        planted.write_bytes(b"rows that name no label")
+        _git.write_run_values_ref(
+            tmp_path,
+            str(first.version_id),
+            planted,
+            expected=_git.UNBORN,
+            holds_a_dimension=False,
+        )
+        planted.unlink()
+
+        # Act
+        found = _git.find_run_values_blob(tmp_path, str(first.version_id))
+
+        # Assert
+        assert found == held
+        assert found[0] == _git.RUN_VALUES_BY_LABEL_FILE
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
+    def _write_a_solved_version_under_the_older_file(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> VersionInfo:
+        """A version that holds a dimension, as a build that named every run values file
+        alike wrote it: its commit holds ``run_values.parquet``, with the measure "opex"."""
+        first = warehouse.add(self._build_network(True), "v1")
+        solved = build_solved_handover(
+            run_values=[("measure", "opex", "Generator", "gas", None, None, 30.0)],
+            computed_measures=("opex",),
+        ).handover
+        with monkeypatch.context() as older:
+            older.setattr(_git, "build_run_values_file_name", lambda document: "run_values.parquet")
+            written = warehouse.update(
+                KEY,
+                SolveResult(RunAttempt(run_id="R1", attempt_id="J1"), solved),
+                "results",
+                parent_version_id=first.version_id,
+            )
+        assert warehouse.get_record(KEY, version_id=written.version_id).dimensions
+        assert "run_values.parquet" in [
+            entry.name for entry in _git.list_tree_entries(tmp_path, str(written.version_id))
+        ]
+        return written
+
+    def test_the_older_file_of_a_network_that_holds_a_dimension_is_not_read_as_its_measures(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+
+        # Act
+        written = self._write_a_solved_version_under_the_older_file(
+            tmp_path, warehouse, build_solved_handover, monkeypatch
+        )
+
+        # Assert
+        assert _git.find_run_values_blob(tmp_path, str(written.version_id)) is None
+        assert warehouse.list_run_value_names(KEY) == []
+
+    def test_measures_added_beside_the_older_file_are_read_and_kept_by_a_later_write(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        written = self._write_a_solved_version_under_the_older_file(
+            tmp_path, warehouse, build_solved_handover, monkeypatch
+        )
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, written.version_id)
+        first = [name.name for name in warehouse.list_run_value_names(KEY)]
+        self._add_run_values(warehouse, build_solved_handover, written.version_id, "supply")
+
+        # Assert
+        assert first == ["revenue"]
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == [
+            "revenue",
+            "supply",
+        ]
+        held = _git.find_run_values_blob(tmp_path, str(written.version_id))
+        assert held is not None
+        assert held[0] == _git.RUN_VALUES_BY_LABEL_FILE
+
+    def test_a_ref_of_the_name_it_had_is_still_read_for_a_network_with_no_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(False), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert _git.find_run_values_sha(tmp_path, str(first.version_id)) is not None
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
+    def test_the_document_of_a_version_is_read_once_to_tell_which_names_it_holds(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(False), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+        monkeypatch.setattr(_git, "_RUN_VALUES_FILE_NAMES", {})
+        read: list[str] = []
+        real = _git.read_blob
+
+        def _counting(root: Path, sha: str, **kwargs: Any) -> bytes:
+            read.append(sha)
+            return real(root, sha, **kwargs)
+
+        monkeypatch.setattr(_git, "read_blob", _counting)
+
+        # Act
+        found = [_git.find_run_values_blob(tmp_path, str(first.version_id)) for _ in range(3)]
+
+        # Assert
+        assert found[0] is not None
+        assert found == [found[0]] * 3
+        assert len(read) == 1
+
+    def test_deleting_the_network_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        holds_a_dimension: bool,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(holds_a_dimension), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act
@@ -1423,16 +1676,20 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        holds_a_dimension: bool,
     ) -> None:
         # Arrange
+        network = self._build_network(holds_a_dimension)
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
-        second = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
-        third = warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
+        first = warehouse.add(network, "v1")
+        second = warehouse.update(KEY, network, "v2", parent_version_id=first.version_id)
+        third = warehouse.update(KEY, network, "v3", parent_version_id=first.version_id)
         self._add_run_values(warehouse, build_solved_handover, second.version_id)
         self._add_run_values(warehouse, build_solved_handover, third.version_id)
         kept = self._list_run_values_refs(tmp_path)
-        kept.remove(_git.build_run_values_ref(str(second.version_id)))
+        kept.remove(
+            _git.build_run_values_ref(str(second.version_id), holds_a_dimension=holds_a_dimension)
+        )
 
         # Act
         warehouse.delete_version(KEY, second.version_id)
@@ -1446,10 +1703,11 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        holds_a_dimension: bool,
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
+        first = warehouse.add(self._build_network(holds_a_dimension), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act

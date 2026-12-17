@@ -61,6 +61,7 @@ logger = logging.getLogger(__name__)
 _METADATA = "metadata"
 _FRAMEWORK_NAME = "framework_name"
 _TIMESTEPS = "timesteps"
+_DIMENSIONS = "dimensions"
 
 
 def _build_refusals() -> tuple[type[BaseException], ...]:
@@ -208,11 +209,26 @@ def build_figure_metadata(
     )
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
+    holds_a_dimension = bool(document.get(_DIMENSIONS))
     built: dict[str, str] = {}
     for figure in outstanding:
-        stored = _calculate_figure_entry(figure, sources, steps, counts, limits)
+        if holds_a_dimension and figure.is_result_figure:
+            stored = _build_figure_of_no_one_label(figure)
+        else:
+            stored = _calculate_figure_entry(figure, sources, steps, counts, limits)
         built[build_figure_key(figure.name)] = stored.serialize()
     return built
+
+
+def _build_figure_of_no_one_label(figure: Figure) -> StoredFigure:
+    """No value, and not fillable: a network that holds a dimension holds no result under
+    its plain name, so the figure worked out would store 0."""
+    logger.info(
+        "figure %r reads results, and this network holds them for each label of a dimension, "
+        "so it is not worked out",
+        figure.name,
+    )
+    return StoredFigure(None, 0, figure.hash_definition())
 
 
 def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:

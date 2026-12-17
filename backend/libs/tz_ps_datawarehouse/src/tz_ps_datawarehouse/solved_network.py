@@ -108,6 +108,12 @@ def read_handover_metadata(handover: NetworkHandover) -> dict[str, MetadataValue
     return dict(read_topology(handover).get(_METADATA) or {})
 
 
+def list_handover_dimension_names(handover: NetworkHandover) -> list[str]:
+    """Read off the document, so a caller learns whether the network holds a dimension
+    without loading it."""
+    return [str(held.get("name")) for held in read_topology(handover).get("dimensions") or ()]
+
+
 def write_handover_metadata_entry(
     handover: NetworkHandover, name: str, value: MetadataValue
 ) -> None:

@@ -66,18 +66,20 @@ class HandoverSpace:
     def build_input_handover(self, job_id: str, attempt: int) -> NetworkHandover:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
-    def build_output_handover(self, job_id: str, attempt: int) -> NetworkHandover:
-        prefix = f"{_build_job_prefix(job_id)}/{attempt}/output"
-        return self._build_handover_under(
-            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+    def build_output_handover(
+        self, job_id: str, attempt: int, *, holds_a_dimension: bool
+    ) -> NetworkHandover:
+        """The run values of a network that holds a dimension are named under
+        ``HandoverKeys.run_values_by_label``."""
+        return self._build_handover_with_run_values(
+            f"{_build_job_prefix(job_id)}/{attempt}/output", holds_a_dimension=holds_a_dimension
         )
 
-    def build_measures_handover(self, work_id: str) -> NetworkHandover:
+    def build_measures_handover(self, work_id: str, *, holds_a_dimension: bool) -> NetworkHandover:
         """Where a stored version is put to work out its measures. Derived from
         ``work_id`` alone, so a repeated attempt writes the same objects again."""
-        prefix = f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}"
-        return self._build_handover_under(
-            prefix, run_values=ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        return self._build_handover_with_run_values(
+            f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}", holds_a_dimension=holds_a_dimension
         )
 
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
@@ -140,14 +142,23 @@ class HandoverSpace:
         segments = (key.split(_SEPARATOR) for key in keys)
         return sorted({held[_JOB_SEGMENT] for held in segments if len(held) > _JOB_SEGMENT})
 
-    def _build_handover_under(
-        self, prefix: str, run_values: ObjectKey | None = None
-    ) -> NetworkHandover:
+    def _build_handover_under(self, prefix: str) -> NetworkHandover:
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
-            run_values=run_values,
+        )
+
+    def _build_handover_with_run_values(
+        self, prefix: str, *, holds_a_dimension: bool
+    ) -> NetworkHandover:
+        run_values = ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
+        return NetworkHandover(
+            self.object_store,
+            topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
+            series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
+            run_values=None if holds_a_dimension else run_values,
+            run_values_by_label=run_values if holds_a_dimension else None,
         )
 
 
@@ -182,7 +193,7 @@ def _list_object_keys(input: RunInput, target: RunTarget) -> list[ObjectKey]:
     return [
         key
         for keys in _list_handover_keys(input, target)
-        for key in (keys.topology, keys.series, keys.run_values)
+        for key in (keys.topology, keys.series, keys.run_values, keys.run_values_by_label)
         if key is not None
     ]
 

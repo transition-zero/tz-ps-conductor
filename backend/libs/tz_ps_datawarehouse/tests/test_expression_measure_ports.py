@@ -47,6 +47,7 @@ _COLUMN_TYPES = {
     "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
+    "coordinates": "VARCHAR",
 }
 
 BUSES = ("north", "south")
@@ -142,7 +143,7 @@ def _write_run_values(path: Path, *, ports: int) -> Path:
     with duckdb.connect() as connection:
         declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
         connection.execute(f"CREATE TABLE held ({declared})")
-        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", rows)
         connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
     return held
 
@@ -167,7 +168,7 @@ def _write_irregular_run_values(path: Path) -> Path:
     with duckdb.connect() as connection:
         declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
         connection.execute(f"CREATE TABLE held ({declared})")
-        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", rows)
         connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
     return held
 
@@ -189,7 +190,7 @@ def _write_run_values_holding(path: Path, value: float | None, step: int) -> Pat
     with duckdb.connect() as connection:
         declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
         connection.execute(f"CREATE TABLE held ({declared})")
-        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", rows)
         connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
     return held
 
@@ -213,7 +214,7 @@ def _write_rows(path: Path, rows: list[_Row]) -> Path:
     with duckdb.connect() as connection:
         declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
         connection.execute(f"CREATE TABLE held ({declared})")
-        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?, NULL)", rows)
         connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
     return held
 

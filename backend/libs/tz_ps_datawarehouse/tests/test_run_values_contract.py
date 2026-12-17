@@ -221,6 +221,28 @@ MEASURED_ROWS = [
 COLUMNS_WITHOUT_A_BUS = tuple(column for column in RUN_VALUES_COLUMNS if column != "bus")
 """As every solve on main before this column wrote them."""
 
+COLUMNS_WITHOUT_COORDINATES = (
+    "kind",
+    "name",
+    "component_type",
+    "component_name",
+    "bus",
+    "timestep_index",
+    "value",
+)
+"""As every solve wrote them before a row named its label."""
+
+LABELLED_ROWS = [
+    ("measure", "supply", "Generator", "gas_north", "north", None, 40.0, "scenario=low"),
+    ("measure", "supply", "Generator", "gas_north", "north", 0, 15.0, "scenario=low"),
+    ("measure", "supply", "Generator", "gas_north", "north", 1, 25.0, "scenario=low"),
+    ("measure", "supply", "Generator", "gas_north", "north", None, 7.0, "scenario=high"),
+    ("measure", "supply", "Generator", "gas_north", "north", 0, 3.0, "scenario=high"),
+    ("measure", "supply", "Generator", "gas_north", "north", 1, 4.0, "scenario=high"),
+    ("measure", "capex", "Generator", "gas_north", "north", None, 100.0, "scenario=low"),
+    ("measure", "capex", "Generator", "gas_north", "north", None, 100.0, "scenario=high"),
+]
+
 ROWS_WITHOUT_A_BUS = [
     ("measure", "supply", "Generator", "gas_north", None, 40.0),
     ("measure", "supply", "Generator", "gas_south", None, 6.0),
@@ -429,6 +451,74 @@ class TestAReadOfTheRunValues:
             RunValueGroup("supply", ("north",), 40.0, None),
             RunValueGroup("supply", ("south",), 6.0, None),
         )
+
+    def test_a_file_written_without_a_coordinates_column_reads_as_it_did(
+        self, stored: NetworkWarehouse, build_solved_handover: Callable[..., Any]
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        solved = _solve(stored, build_solved_handover, MEASURED_ROWS, COLUMNS_WITHOUT_COORDINATES)
+        query = RunValuesQuery(names=frozenset({"capex"}))
+
+        # Act
+        table = stored.read_run_values(KEY, query, version_id=solved.version_id)
+
+        # Assert
+        assert table.groups == (
+            RunValueGroup("capex", ("Generator", "gas_north"), 100.0, None),
+            RunValueGroup("capex", ("Generator", "gas_south"), 50.0, None),
+        )
+
+    @pytest.mark.parametrize(
+        ("key", "supply"), [("low", (40.0, (15.0, 25.0))), ("high", (7.0, (3.0, 4.0)))]
+    )
+    def test_a_read_that_names_a_label_keeps_the_rows_of_that_label(
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        key: str,
+        supply: tuple[float, tuple[float, ...]],
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        solved = _solve(stored, build_solved_handover, LABELLED_ROWS)
+        query = RunValuesQuery(group_by=(), is_over_time=True, coordinates={"scenario": key})
+
+        # Act
+        table = stored.read_run_values(KEY, query, version_id=solved.version_id)
+
+        # Assert
+        assert table.groups == (
+            RunValueGroup("capex", (), 100.0, None),
+            RunValueGroup("supply", (), *supply),
+        )
+
+    @pytest.mark.parametrize("coordinates", [{}, {"scenario": "medium"}, {"period": "low"}])
+    def test_a_read_that_names_no_label_the_rows_hold_adds_no_label_s_rows(
+        self,
+        stored: NetworkWarehouse,
+        build_solved_handover: Callable[..., Any],
+        coordinates: dict[str, str],
+    ) -> None:
+        # Arrange
+        stored.update(KEY, _measured_network(), "the input the solve read")
+        solved = _solve(stored, build_solved_handover, LABELLED_ROWS)
+        query = RunValuesQuery(group_by=(), coordinates=coordinates)
+
+        # Act
+        table = stored.read_run_values(KEY, query, version_id=solved.version_id)
+
+        # Assert
+        assert table.groups == ()
+
+    def test_a_read_that_names_a_label_reads_no_row_that_names_none(
+        self, stored: NetworkWarehouse, measured: VersionInfo
+    ) -> None:
+        query = RunValuesQuery(group_by=(), coordinates={"scenario": "low"})
+
+        table = stored.read_run_values(KEY, query, version_id=measured.version_id)
+
+        assert table.groups == ()
 
     def test_a_filter_keeps_the_components_holding_one_of_its_values(
         self, stored: NetworkWarehouse, measured: VersionInfo

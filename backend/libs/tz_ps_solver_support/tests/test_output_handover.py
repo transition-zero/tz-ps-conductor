@@ -82,6 +82,7 @@ def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> Non
             "bus": ["north"] * 3,
             "timestep_index": [None, 0, 1],
             "value": [900.0, 500.0, 400.0],
+            "coordinates": [None] * 3,
         }
     )
 
@@ -90,11 +91,43 @@ def test_the_run_values_go_into_a_third_parquet_object_in_their_columns() -> Non
     assert _run_values_in(handover) == (
         list(RUN_VALUES_COLUMNS),
         [
-            ("measure", "supply", "Generator", "gen_1", "north", None, 900.0),
-            ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0),
-            ("measure", "supply", "Generator", "gen_1", "north", 1, 400.0),
+            ("measure", "supply", "Generator", "gen_1", "north", None, 900.0, None),
+            ("measure", "supply", "Generator", "gen_1", "north", 0, 500.0, None),
+            ("measure", "supply", "Generator", "gen_1", "north", 1, 400.0, None),
         ],
     )
+
+
+def test_run_values_of_a_solver_that_names_no_coordinates_hold_none() -> None:
+    handover = _handover_with_run_values()
+    run_values = DataFrame(
+        {
+            "kind": ["measure"],
+            "name": ["supply"],
+            "component_type": ["Generator"],
+            "component_name": ["gen_1"],
+            "bus": ["north"],
+            "timestep_index": [None],
+            "value": [900.0],
+        }
+    )
+
+    write_output_handover(handover, SolvedNetwork(dict(_DOCUMENT), (), run_values=run_values), None)
+
+    assert _run_values_in(handover) == (
+        list(RUN_VALUES_COLUMNS),
+        [("measure", "supply", "Generator", "gen_1", "north", None, 900.0, None)],
+    )
+
+
+def test_run_values_that_lack_any_other_column_are_refused() -> None:
+    handover = _handover_with_run_values()
+    run_values = DataFrame({"kind": ["measure"], "name": ["supply"], "value": [900.0]})
+
+    with pytest.raises(duckdb.BinderException):
+        write_output_handover(
+            handover, SolvedNetwork(dict(_DOCUMENT), (), run_values=run_values), None
+        )
 
 
 def test_a_solve_that_computed_no_run_values_still_writes_their_object() -> None:

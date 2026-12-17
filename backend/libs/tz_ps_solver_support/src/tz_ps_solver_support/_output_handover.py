@@ -38,7 +38,12 @@ _RUN_VALUE_TYPES = {
     "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
+    "coordinates": "VARCHAR",
 }
+
+_COLUMNS_A_SOLVER_MAY_OMIT = frozenset({"coordinates"})
+"""Written as NULL, which is a row that names no label. A solver written before the column
+hands over a frame without it."""
 
 _REGISTERED_RUN_VALUES = "solved_run_values"
 
@@ -109,8 +114,10 @@ def _write_run_values(
         query = f"SELECT {projection} WHERE false"
     else:
         connection.register(_REGISTERED_RUN_VALUES, run_values)
+        absent = _COLUMNS_A_SOLVER_MAY_OMIT.difference(run_values.columns)
         projection = ", ".join(
-            f"{name}::{_RUN_VALUE_TYPES[name]} AS {name}" for name in RUN_VALUES_COLUMNS
+            f"{'NULL' if name in absent else name}::{_RUN_VALUE_TYPES[name]} AS {name}"
+            for name in RUN_VALUES_COLUMNS
         )
         query = f"SELECT {projection} FROM {_REGISTERED_RUN_VALUES}"
     metadata = f"KV_METADATA {{{COMPUTED_MEASURES_KEY}: {encode_sql_literal(','.join(measures))}}}"

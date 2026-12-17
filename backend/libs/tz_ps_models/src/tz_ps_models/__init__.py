@@ -48,6 +48,7 @@ from tz_ps_models.dimensions import (
     NetworkDimension,
 )
 from tz_ps_models.errors import (
+    AmbiguousRunValuesKeyError,
     AttachedComponentRenameError,
     AttributeFailure,
     ConstraintCheckError,
@@ -281,6 +282,7 @@ from tz_ps_models.run_values import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    build_coordinates_text,
 )
 from tz_ps_models.run_warning import RunWarning
 from tz_ps_models.saved_step_output import SavedStepOutput
@@ -457,6 +459,7 @@ __all__ = [
     "ComponentType",
     "CurveSupport",
     "FieldReference",
+    "AmbiguousRunValuesKeyError",
     "AttachedComponentRenameError",
     "GroupOrderError",
     "UndeclarableFigureError",
@@ -571,6 +574,7 @@ __all__ = [
     "RESULTS_RUN_ID",
     "SOLVE_TIME",
     "RUN_VALUES_COLUMNS",
+    "build_coordinates_text",
     "COMPUTED_MEASURES_KEY",
     "FAILED_MEASURES_KEY",
     "MeasureFailure",

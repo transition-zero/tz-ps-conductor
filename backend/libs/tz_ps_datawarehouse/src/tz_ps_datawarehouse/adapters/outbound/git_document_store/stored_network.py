@@ -56,6 +56,12 @@ AUTHORING_IMPORT_KEY = "authoring_import_id"
 RUN_VALUES_KEY = "run_values"
 """The record key naming its run values file. A record with none holds no run values."""
 
+RUN_VALUES_BY_LABEL_KEY = "run_values_by_label"
+"""The key in place of ``RUN_VALUES_KEY`` in a record whose network holds a dimension. Its
+file holds a set of rows for each label, and an app released before the ``coordinates``
+column reads ``RUN_VALUES_KEY`` alone and adds every row it finds. Under this key that app
+finds no run values, and it never finds the labels' rows added together."""
+
 AUTHORING_STEP_KEY = "authoring_step"
 
 QUERY_ANSWERS_KEY = "query_answers"
@@ -114,7 +120,7 @@ class SplitRecord:
         partitions, its run values file when it has one, and the version it is."""
         record = {**self.payload, SERIES_KEY: series_name, VERSION_KEY: version_id}
         if run_values_name is not None:
-            record[RUN_VALUES_KEY] = run_values_name
+            record[find_run_values_key(self.payload)] = run_values_name
         return json.dumps(record, indent=2) + "\n"
 
 
@@ -307,8 +313,20 @@ def _validate_mapping(value: Any, subject: str) -> Mapping[str, Any]:
     return value
 
 
-def find_run_values_name(payload: dict[str, Any]) -> str | None:
-    name = payload.get(RUN_VALUES_KEY)
+def holds_a_dimension(document: Mapping[str, Any]) -> bool:
+    """``document`` is a stored record, which holds its network under ``network``, or the
+    network document itself."""
+    network = document.get("network")
+    held = network if isinstance(network, Mapping) else document
+    return bool(held.get("dimensions"))
+
+
+def find_run_values_key(payload: Mapping[str, Any]) -> str:
+    return RUN_VALUES_BY_LABEL_KEY if holds_a_dimension(payload) else RUN_VALUES_KEY
+
+
+def find_run_values_name(payload: Mapping[str, Any]) -> str | None:
+    name = payload.get(find_run_values_key(payload))
     return name if isinstance(name, str) else None
 
 

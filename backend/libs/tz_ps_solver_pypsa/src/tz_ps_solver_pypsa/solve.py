@@ -45,7 +45,7 @@ from tz_ps_solver_pypsa._solve_log import collect_solve_output
 from tz_ps_solver_pypsa._sparse_kirchhoff import SPARSE_KIRCHHOFF as SPARSE_KIRCHHOFF_CHOSEN
 from tz_ps_solver_pypsa._stochastic_scenarios import (
     SHADOW_PRICES_NOT_REPORTED,
-    validate_measures_of_stochastic_scenarios,
+    build_scenario_keys,
     validate_optimize_of_stochastic_scenarios,
 )
 from tz_ps_solver_pypsa.statics import FixedInputs, SolveMeasurements, build_solved_network
@@ -140,9 +140,10 @@ def solve_handover(
         objective_constant=float(read.network.objective_constant or 0.0),
         has_duals=reports_duals,
     )
+    keeps_run_values = request.output_handover.run_values is not None
     constraint_values = (
         build_constraint_values(read.network, added)
-        if request.output_handover.run_values is not None and not is_stochastic
+        if keeps_run_values and not is_stochastic
         else None
     )
     added.clear()
@@ -156,9 +157,9 @@ def solve_handover(
     solved = build_solved_network(
         read.model, read.network, outcome, _update_with_ticked_fixes(request, read)
     )
-    if constraint_values is not None:
-        run_values = build_measure_values(read.network)
-        if not constraint_values.empty:
+    if keeps_run_values:
+        run_values = build_measure_values(read.network, scenarios=build_scenario_keys(read.model))
+        if constraint_values is not None and not constraint_values.empty:
             run_values = pd.concat([run_values, constraint_values], ignore_index=True)
         solved = replace(solved, run_values=run_values, measures=list_measure_names())
     write_output_handover(request.output_handover, solved, limits)
@@ -175,11 +176,10 @@ def _update_with_ticked_fixes(request: SolveRequest, read: InputNetwork) -> Fixe
 
 
 def write_measures_of_solved(request: MeasuresRequest, limits: SolveLimits | None) -> None:
-    read = read_input_handover(request.handover, limits)
-    validate_measures_of_stochastic_scenarios(read.network)
+    read = read_input_handover(request.handover, limits, keeps_results=True)
     write_run_values(
         request.handover,
-        build_measure_values(read.network, request.measures),
+        build_measure_values(read.network, request.measures, build_scenario_keys(read.model)),
         list_measure_names(request.measures),
         limits,
     )

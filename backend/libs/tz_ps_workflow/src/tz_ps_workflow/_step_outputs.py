@@ -308,7 +308,9 @@ def _write_network(network: Network, place: _Place) -> JsonValue:
         keys = _build_network_handover_keys(network, place.prefix)
         network.write_handover(keys)
         place.written.append(keys)
-    dumped: JsonValue = keys.model_dump(mode="json")
+    # No null key: a release from before ``run_values_by_label`` refuses a record that holds
+    # the key at all.
+    dumped: JsonValue = keys.model_dump(mode="json", exclude_none=True)
     return dumped
 
 

@@ -78,6 +78,7 @@ from tz_ps_models import (
     JobStatus,
     LocatedMessage,
     Measure,
+    NetworkDimension,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -4233,6 +4234,7 @@ def query_network_measures(
         retry_token=retry_token,
         framework=record.framework_name,
     )
+    validate_result_labels(body.coordinates, record.dimensions)
     table = holder.read_run_values(name, build_run_values_query(body), version_id=held)
     return build_network_measures(
         held, body, table, framework, status.computing, build_unavailable_measures(status.failed)
@@ -5329,6 +5331,7 @@ class _AuthoredNetwork(NamedTuple):
     framework_name: str
     """As the network spells it."""
     framework: Framework
+    dimensions: tuple[NetworkDimension, ...]
 
 
 def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
@@ -5338,7 +5341,7 @@ def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     name = record.framework_name
-    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name), record.dimensions)
 
 
 def _read_run_measures(
@@ -5361,6 +5364,7 @@ def _read_run_measures(
         )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
+    validate_result_labels(body.coordinates, authored.dimensions)
     table = runner.read_run_values(run_id, build_run_values_query(body))
     return build_run_measures(
         run_id,

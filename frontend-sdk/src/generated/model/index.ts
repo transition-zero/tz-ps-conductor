@@ -210,6 +210,7 @@ export * from './mcpServerCapability.ts';
 export * from './measureDescription.ts';
 export * from './measureDescriptionDimensionsItem.ts';
 export * from './measureQuery.ts';
+export * from './measureQueryCoordinates.ts';
 export * from './measureQueryFilters.ts';
 export * from './measureRow.ts';
 export * from './measureRowGroup.ts';

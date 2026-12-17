@@ -202,6 +202,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     AUTHORING_IMPORT_KEY,
     AUTHORING_STEP_KEY,
     QUERY_ANSWERS_KEY,
+    RUN_VALUES_BY_LABEL_KEY,
     RUN_VALUES_KEY,
     SERIES_KEY,
     VERSION_KEY,
@@ -211,6 +212,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     build_record,
     build_split_record,
     build_unsplit_record,
+    find_run_values_key,
     find_run_values_name,
     parse_authoring_step,
     read_network_document,
@@ -1600,7 +1602,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 None if held is None else build_run_values_path(path, held),
                 build_run_values_path(path, fresh),
             )
-            _write_payload_keeping_version(path, payload, {RUN_VALUES_KEY: fresh})
+            # Without the key of the other name, whose file the discard below removes.
+            kept = {
+                name: value
+                for name, value in payload.items()
+                if name not in (RUN_VALUES_KEY, RUN_VALUES_BY_LABEL_KEY)
+            }
+            _write_payload_keeping_version(path, kept, {find_run_values_key(payload): fresh})
             discard_run_values_except(path, keep=fresh)
 
     def list_versions(

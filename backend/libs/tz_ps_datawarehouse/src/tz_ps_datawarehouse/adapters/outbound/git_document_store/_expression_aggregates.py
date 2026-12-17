@@ -69,6 +69,7 @@ _ATTRIBUTE = "attribute"
 _TIMESTEP = "timestep_index"
 
 _BUS = "bus"
+_COORDINATES = "coordinates"
 
 _INLINE = "inline_series"
 
@@ -167,6 +168,8 @@ class _MeasureShape:
     aggregate reads them apart, so the read is refused. Two shapes are not counted here: a
     component whose ports are added up, because adding them adds a repeated row too, and
     two totals of a measure that varies over time, which neither path reads."""
+    has_coordinates_column: bool = False
+    """The file holds the ``coordinates`` column, so a row can be one label's."""
 
 
 def holds_a_measure(plan: AggregatePlan) -> bool:
@@ -406,15 +409,19 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     )
 
 
-def _build_measure_rows(run_values: Path, bus: str) -> str:
-    """Every row of the file that a leaf of the plan reads, by measure and component."""
+def _build_measure_rows(run_values: Path, bus: str, has_coordinates_column: bool) -> str:
+    """Every row of the file that a leaf of the plan reads, by measure and component.
+
+    Only the rows that name no label: a network that holds a dimension holds a set of rows
+    for each label, and a formula that read them all would add the labels together."""
+    unlabelled = f" AND held.{_COORDINATES} IS NULL" if has_coordinates_column else ""
     return (
         f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_NAME}, {bus}, "
         "held.timestep_index, held.value "
         f"FROM read_parquet({encode_sql_literal(run_values.as_posix())}) AS held "
         f"JOIN {_KEYS} AS keys ON lower(held.{_COMPONENT_TYPE}) = keys.{_COMPONENT_TYPE} "
         f"AND held.{_NAME} = keys.{_NAME} AND held.component_name = keys.component_name "
-        "WHERE held.kind = 'measure'"
+        f"WHERE held.kind = 'measure'{unlabelled}"
     )
 
 
@@ -442,12 +449,13 @@ def _read_measure_shape(
     connection.execute(f"CREATE TEMP TABLE {_SHAPE} ({_SHAPE_COLUMNS})")
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
-    bus = f"held.{_BUS}" if _holds_a_bus_column(connection, run_values) else f"NULL AS {_BUS}"
+    bus = f"held.{_BUS}" if _holds_a_column(connection, run_values, _BUS) else f"NULL AS {_BUS}"
+    has_coordinates_column = _holds_a_column(connection, run_values, _COORDINATES)
     named = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
     inside = _build_in_horizon(plan)
     connection.execute(
         f"INSERT INTO {_SHAPE} "
-        f"WITH rows AS ({_build_measure_rows(run_values, bus)}), "
+        f"WITH rows AS ({_build_measure_rows(run_values, bus, has_coordinates_column)}), "
         f"per_bus AS (SELECT {named}, {_BUS}, "
         "count(timestep_index) AS over_time, "
         f"count(timestep_index) FILTER (WHERE {inside}) AS inside, "
@@ -468,6 +476,7 @@ def _read_measure_shape(
         is_ported=bool(found[0]),
         holds_a_total_alone=bool(found[1]),
         repeats_a_timestep=bool(found[2]),
+        has_coordinates_column=has_coordinates_column,
     )
 
 
@@ -520,7 +529,7 @@ def _build_measures_select(
     after this, which is the same order."""
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return build_empty_measures_select()
-    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}")
+    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}", shape.has_coordinates_column)
     held = f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value FROM ({rows})"
     if not shape.is_ported:
         return held
@@ -554,10 +563,10 @@ def _build_is_ported(rows: str) -> str:
     )
 
 
-def _holds_a_bus_column(connection: duckdb.DuckDBPyConnection, run_values: Path) -> bool:
-    """A file written before the column existed holds no bus, so no measure of it is
-    carried once for each port."""
+def _holds_a_column(connection: duckdb.DuckDBPyConnection, run_values: Path, column: str) -> bool:
+    """A file written before a column existed lacks it: with no bus, no measure of it is
+    carried once for each port, and with no coordinates, no row of it is one label's."""
     (found,) = connection.execute(
-        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [run_values.as_posix(), _BUS]
+        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [run_values.as_posix(), column]
     ).fetchone() or (0,)
     return bool(found)

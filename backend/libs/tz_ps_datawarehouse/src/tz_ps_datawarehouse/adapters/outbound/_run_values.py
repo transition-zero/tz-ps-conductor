@@ -24,6 +24,7 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    build_coordinates_text,
 )
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
@@ -48,12 +49,18 @@ _RUN_VALUE_TYPES = {
     "bus": "VARCHAR",
     "timestep_index": "INTEGER",
     "value": "DOUBLE",
+    "coordinates": "VARCHAR",
 }
 """As a solver writes them, for a file recording only failures."""
 
 _IDENTITY_FIELDS = {COMPONENT_TYPE_KEY: ("component_type",), COMPONENT_KEY: ("name",)}
 
 _BUS = "bus"
+
+_COORDINATES = "coordinates"
+
+_ADDED_COLUMNS = (_BUS, _COORDINATES)
+"""Each column a file can lack, because it was written before the column existed."""
 
 
 def copy_run_values(source: StoredObject | Path | None, destination: Path) -> bool:
@@ -329,14 +336,22 @@ def _read_key_text(component: Mapping[str, Any], fields: tuple[str, ...]) -> str
 
 
 def _build_held_source(connection: duckdb.DuckDBPyConnection, path: Path) -> str:
-    """A file solved before rows carried a location reads as if each row's were NULL."""
+    """A file solved before rows carried a location or a label reads as if each row's
+    were NULL."""
     literal = encode_sql_literal(path.as_posix())
-    (held,) = connection.execute(
-        "SELECT count(*) FROM parquet_schema(?) WHERE name = ?", [path.as_posix(), _BUS]
-    ).fetchone() or (0,)
-    if held:
+    held = {
+        str(row[0])
+        for row in connection.execute(
+            "SELECT name FROM parquet_schema(?) WHERE list_contains(?, name)",
+            [path.as_posix(), list(_ADDED_COLUMNS)],
+        ).fetchall()
+    }
+    absent = "".join(
+        f", NULL::VARCHAR AS {column}" for column in _ADDED_COLUMNS if column not in held
+    )
+    if not absent:
         return f"read_parquet({literal})"
-    return f"(SELECT *, NULL::VARCHAR AS {_BUS} FROM read_parquet({literal}))"
+    return f"(SELECT *{absent} FROM read_parquet({literal}))"
 
 
 def _read_key_column(key: str, columns: Mapping[str, str], location_key: str | None) -> str:
@@ -359,8 +374,9 @@ def _build_group_query(
     holds every timestep of the axis, with NULL where none of its components holds a row,
     so each value stays in its timestep's place."""
     grouped = [columns[key] for key in query.group_by]
-    conditions = ["held.kind = ?"]
-    parameters: list[Any] = [query.kind.value]
+    # One label's rows alone: a sum over every row would add the labels together.
+    conditions = ["held.kind = ?", f"held.{_COORDINATES} IS NOT DISTINCT FROM ?"]
+    parameters: list[Any] = [query.kind.value, build_coordinates_text(query.coordinates)]
     if query.names:
         conditions.append("list_contains(?, held.name)")
         parameters.append(sorted(query.names))

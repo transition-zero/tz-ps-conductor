@@ -378,12 +378,15 @@ class MeasuresBackfill:
         return tuple(missing)
 
     def _write_measures(self, key: NetworkKey, version: VersionId, missing: list[str]) -> None:
-        framework = self._networks.get_record(key, version_id=version).framework_name
+        record = self._networks.get_record(key, version_id=version)
+        framework = record.framework_name
         solver = self._solvers.get_solver(framework)
         if not isinstance(solver, MeasuresWriter):
             raise MeasuresNotWorkedOutError(framework)
         work_id = build_measures_work_id(key, version)
-        handover = self._handovers.build_measures_handover(work_id)
+        handover = self._handovers.build_measures_handover(
+            work_id, holds_a_dimension=bool(record.dimensions)
+        )
         written = handover.run_values
         if written is None:
             raise TypeError("a measures handover always names its run values object")

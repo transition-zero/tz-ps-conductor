@@ -890,12 +890,15 @@ This column needs other changes. Each of these reads or writes the columns by na
 | `_build_group_query` in `outbound/_run_values.py`, and every implementer of the measures view that `tz_ps_expression_sql` reads | Filter to one coordinate before adding rows. Without this, a sum adds across labels. |
 | The measures query model | Carries coordinates |
 
-An app released before this work reads measures from the file without loading the network. On a network with stochastic scenarios it would add rows across labels. To prevent that, a version with a value dimension names its measures file under a new key of the stored document. It leaves the existing key unset (decision D43). The existing key is already optional: `serialize` in `outbound/git_document_store/stored_network.py` writes it only when a version has a measures file. The older app then finds no measures for the network. The new key is in four places:
+An app released before this work reads measures from the file without loading the network. On a network with stochastic scenarios it would add rows across labels. To prevent that, a version with a value dimension names its measures file under a new key of the stored document. It leaves the existing key unset (decision D43). The existing key is already optional: `serialize` in `outbound/git_document_store/stored_network.py` writes it only when a version has a measures file. The older app then finds no measures for the network. The new key is in five places:
 
 - the stored document;
+- the git warehouse. A version there holds its measures as the tree entry `run_values.parquet`, and the measures added after its commit under the ref `refs/tz-ps-warehouse/run-values/<commit>`. A read finds them by those names and not by the key of the stored document. So a version with a value dimension holds them as the tree entry `run_values_by_label.parquet` and under the ref `refs/tz-ps-warehouse/run-values-by-label/<commit>`. A version with no dimension keeps the existing names. A read takes only the names of the version's own kind, so a ref of the existing name on a version with a value dimension is not read;
 - `HandoverKeys`, as an optional key beside `run_values`;
 - the stored run input. WP1 adds a new version of it to `tz_ps_durable_runner` for this key, and does not wait for WP4. Part 4a later extends the stored run input again for the attachments prefix;
 - a column of `runs` in PostgreSQL, beside `input_run_values_key`. This work did not check what the older app's pages show for a solved network with no measures; section 12.1 makes that a gate.
+
+The key is `run_values_by_label` in the stored document and in `HandoverKeys`. The first four places hold it. The warehouse that keeps no versions holds the measures file beside the stored document and finds it only by the document's key, so it needs no other name. The column of `runs` is not added yet: PostgreSQL keeps no measures today, so the column would hold nothing, and it is added with the work that makes PostgreSQL keep measures. Until then a stored run whose input or target is a handover holds no measures key for a network with a value dimension, in PostgreSQL and in SQLite, so a reader of the stored run finds no measures there.
 
 #### 4.3 Features a reader needs
 
@@ -1140,6 +1143,8 @@ PyPSA indexes its statistics on a stochastic network by stochastic scenario, wit
 
 Capital cost appears in full in every stochastic scenario's rows, so a sum across labels counts it more than once. No route adds across labels (decision D16).
 
+Three measures are made from the bus price: `load_weighted_price`, `revenue` and `congestion_rent`. PyPSA holds a stochastic scenario's price multiplied by its weight (section 8.6), so `build_measure_values` divides each of the three by that weight, and every measure of one label is in one unit. The stored `marginal_price` is not divided (decision D18). A stochastic scenario of weight 0 has no price to recover, and holds no row of the three. The division assumes no risk preference: the objective then weights a stochastic scenario's operating cost by more than its weight, so the work that adds the risk options must settle these three measures again. That case was not run.
+
 PostgreSQL keeps no measures today, so measures by label reach git and JSON only.
 
 #### 8.8 Export
@@ -1245,7 +1250,7 @@ A work package is not complete until each of its gates passes, or the owner acce
 9. The service readers of section 2.8.
 10. Expressions: coordinates in the reference, the check and the lookups.
 11. Expressions: the plan, the SQL and the three binders.
-12. The measures column and its readers. The new measures key in the stored document, `HandoverKeys`, the stored run input and `runs`.
+12. The measures column and its readers. The new measures key in the stored document, the names of the git warehouse, `HandoverKeys` and the stored run input. The column of `runs` is left to the work that makes PostgreSQL keep measures (section 4.2).
 13. Contract and routes for dimensions; the capability; problems.
 14. Contract and routes for `coordinate` on component and series reads.
 15. Contract and routes for `coordinates` on queries.

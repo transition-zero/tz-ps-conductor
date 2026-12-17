@@ -30,12 +30,19 @@ class NetworkHandover:
         topology: ObjectKey,
         series: ObjectKey,
         run_values: ObjectKey | None = None,
+        run_values_by_label: ObjectKey | None = None,
     ) -> None:
-        _validate_distinct_keys(topology, series, run_values)
-        self._record = HandoverKeys(topology=topology, series=series, run_values=run_values)
+        _validate_distinct_keys(topology, series, run_values or run_values_by_label)
+        self._record = HandoverKeys(
+            topology=topology,
+            series=series,
+            run_values=run_values,
+            run_values_by_label=run_values_by_label,
+        )
         self._topology = StoredObject(object_store, topology)
         self._series = StoredObject(object_store, series)
-        self._run_values = None if run_values is None else StoredObject(object_store, run_values)
+        held = run_values or run_values_by_label
+        self._run_values = None if held is None else StoredObject(object_store, held)
 
     @classmethod
     def build_from_record(cls, record: HandoverKeys, object_store: ObjectStore) -> NetworkHandover:
@@ -44,6 +51,7 @@ class NetworkHandover:
             topology=record.topology,
             series=record.series,
             run_values=record.run_values,
+            run_values_by_label=record.run_values_by_label,
         )
 
     def as_record(self) -> HandoverKeys:
@@ -59,7 +67,8 @@ class NetworkHandover:
 
     @property
     def run_values(self) -> StoredObject | None:
-        """None for a handover that names no run values, such as a solve's input."""
+        """None for a handover that names no run values, such as a solve's input. The one
+        object whichever key of ``HandoverKeys`` names it."""
         return self._run_values
 
     def open_topology_for_read(self) -> SeekableBinaryStream:

@@ -19,17 +19,15 @@ from tz_ps_models import (
     Parameter,
 )
 from tz_ps_models.parameter import ValueKind
-from tz_ps_pypsa.stochastic_scenarios import (
-    SCENARIO,
-    build_scenario_member_name,
-    find_stochastic_scenarios,
-)
+from tz_ps_pypsa.stochastic_scenarios import SCENARIO, build_scenario_member_name
 from tz_ps_solver_support import (
     SolvedFrame,
     SolvedNetwork,
     SolvedParameter,
     build_output_document,
 )
+
+from tz_ps_solver_pypsa._stochastic_scenarios import build_scenario_keys
 
 
 @dataclass(frozen=True)
@@ -69,7 +67,7 @@ def build_solved_network(
     the inputs ``fixed`` changed."""
     declared_types = build_component_types_by_name(model)
     fixed = fixed or FixedInputs()
-    scenarios = _build_scenario_keys(model)
+    scenarios = build_scenario_keys(model)
     return SolvedNetwork(
         document=_build_output_document(model, solved, declared_types, outcome, fixed, scenarios),
         frames=(
@@ -77,13 +75,6 @@ def build_solved_network(
             *fixed.frames,
         ),
     )
-
-
-def _build_scenario_keys(model: NetworkModel) -> Mapping[str, str]:
-    """Each label's key by the name pypsa knows its scenario under, and nothing for a
-    network that holds no stochastic scenarios."""
-    scenarios = find_stochastic_scenarios(model)
-    return {} if scenarios is None else {label.name: label.key for label in scenarios.labels}
 
 
 def _build_output_document(
