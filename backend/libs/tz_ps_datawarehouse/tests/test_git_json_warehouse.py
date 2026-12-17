@@ -54,7 +54,9 @@ from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    DimensionLabel,
     MeasureFailure,
+    NetworkDimension,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -1397,9 +1399,35 @@ class TestRunValuesAddedToAVersionGoWithIt:
 
     @staticmethod
     def _list_run_values_refs(root: Path) -> list[str]:
-        return [ref for ref, _ in _git.list_refs(root, _git.RUN_VALUES_REFS_PREFIX)]
+        return [
+            ref
+            for ref, _ in _git.list_refs(
+                root, _git.RUN_VALUES_REFS_PREFIX, _git.RUN_VALUES_BY_LABEL_REFS_PREFIX
+            )
+        ]
 
-    def test_deleting_the_network_deletes_them(
+    @pytest.fixture(params=[False, True], ids=["no dimension", "a dimension"])
+    def names_labels(self, request: pytest.FixtureRequest) -> bool:
+        return bool(request.param)
+
+    @staticmethod
+    def _build_network(names_labels: bool) -> NetworkModel:
+        network = _network()
+        if names_labels:
+            network.set_dimensions(
+                [
+                    NetworkDimension(
+                        name="scenario",
+                        labels=(
+                            DimensionLabel(key="low", name="Low"),
+                            DimensionLabel(key="high", name="High"),
+                        ),
+                    )
+                ]
+            )
+        return network
+
+    def test_a_network_with_no_dimension_keeps_them_under_the_ref_it_had(
         self,
         tmp_path: Path,
         warehouse: GitJsonNetworkWarehouse,
@@ -1408,7 +1436,47 @@ class TestRunValuesAddedToAVersionGoWithIt:
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
+        first = warehouse.add(self._build_network(False), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == [
+            f"refs/tz-ps-warehouse/run-values/{first.version_id}"
+        ]
+
+    def test_a_network_that_holds_a_dimension_keeps_them_under_a_ref_of_its_own(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert self._list_run_values_refs(tmp_path) == [
+            f"refs/tz-ps-warehouse/run-values-by-label/{first.version_id}"
+        ]
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
+    def test_deleting_the_network_deletes_them(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        names_labels: bool,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(names_labels), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act
@@ -1423,16 +1491,18 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        names_labels: bool,
     ) -> None:
         # Arrange
+        network = self._build_network(names_labels)
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
-        second = warehouse.update(KEY, _network(), "v2", parent_version_id=first.version_id)
-        third = warehouse.update(KEY, _network(), "v3", parent_version_id=first.version_id)
+        first = warehouse.add(network, "v1")
+        second = warehouse.update(KEY, network, "v2", parent_version_id=first.version_id)
+        third = warehouse.update(KEY, network, "v3", parent_version_id=first.version_id)
         self._add_run_values(warehouse, build_solved_handover, second.version_id)
         self._add_run_values(warehouse, build_solved_handover, third.version_id)
         kept = self._list_run_values_refs(tmp_path)
-        kept.remove(_git.build_run_values_ref(str(second.version_id)))
+        kept.remove(_git.build_run_values_ref(str(second.version_id), names_labels=names_labels))
 
         # Act
         warehouse.delete_version(KEY, second.version_id)
@@ -1446,10 +1516,11 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
+        names_labels: bool,
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(_network(), "v1")
+        first = warehouse.add(self._build_network(names_labels), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act

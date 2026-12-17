@@ -27,11 +27,13 @@ from tz_ps_models import (
     SOLVE_TIME,
     ComponentModel,
     ComponentType,
+    DimensionLabel,
     Framework,
     HandoverInput,
     HandoverKeys,
     HandoverTarget,
     MethodWrites,
+    NetworkDimension,
     NetworkKey,
     NetworkModel,
     NetworkRef,
@@ -385,6 +387,69 @@ class TestASolveFromAHandoverIntoAHandover:
 
         later = space.build_handover_from_record(later_keys)
         assert _read_rows(later) == {_GAS_P: [40.0, 50.0], _GAS_P_MAX_PU: [0.1, 0.2]}
+
+
+class TestTheRunValuesKeyOfASolveFromAHandover:
+    """The solver is handed the key under which it writes its run values. A network that
+    holds a dimension has one of its own, which an app released before it does not read."""
+
+    def test_a_network_with_no_dimension_is_handed_the_key_it_had(self, solving: _Solving) -> None:
+        solving.runner.solve(HANDOVER_REQUEST)
+
+        (request,) = solving.solver.requests
+        handed = request.output_handover.as_record()
+        assert handed.run_values is not None
+        assert handed.run_values_by_label is None
+
+    def test_a_network_that_holds_a_dimension_is_handed_a_key_of_its_own(
+        self,
+        run_store: RunStore,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        space: HandoverSpace,
+    ) -> None:
+        # Arrange
+        network = _input_network()
+        network.set_dimensions(
+            [
+                NetworkDimension(
+                    name="scenario",
+                    labels=(
+                        DimensionLabel(key="low", name="Low"),
+                        DimensionLabel(key="high", name="High"),
+                    ),
+                )
+            ]
+        )
+        projects.create(ProjectModel(name=KEY.project))
+        version = networks.add(network, "create network").version_id
+        networks.write_handover(KEY, space.build_handover_from_record(INPUT_KEYS), version)
+        solving = _solving(run_store, networks, projects, space, _DispatchingSolver())
+
+        # Act
+        solving.runner.solve(HANDOVER_REQUEST)
+
+        # Assert
+        (request,) = solving.solver.requests
+        handed = request.output_handover.as_record()
+        assert handed.run_values is None
+        assert handed.run_values_by_label is not None
+
+    def test_an_input_whose_document_cannot_be_read_fails_the_run_as_a_storage_error(
+        self, solving: _Solving, handover_store: ObjectStore
+    ) -> None:
+        # Arrange
+        with handover_store.open_for_write(INPUT_KEYS.topology) as stream:
+            stream.write(b"not a document")
+
+        # Act
+        run_id = solving.runner.solve(HANDOVER_REQUEST)
+
+        # Assert
+        outcome = solving.runner.find_outcome(run_id)
+        assert outcome is not None
+        assert outcome.failure_reason is FailureReason.STORAGE_ERROR
+        assert solving.solver.requests == []
 
 
 def _read_object(store: ObjectStore, key: ObjectKey | None) -> bytes:

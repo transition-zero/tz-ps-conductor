@@ -125,17 +125,38 @@ Feature: Measures of one label
       | /results/measures:query    |
       | /runs/{run}/measures:query |
 
-  Scenario Outline: A derived value that reads a measure adds no two stochastic scenarios together
+  Scenario Outline: A derived value that reads a measure of a network with stochastic scenarios is refused, as it names none of them
     Given the scenarios network is solved
     When the derived value sum(opex(Generator)) is calculated from <path>
-    Then the HTTP request answers 200 as application/json
-    # Until a formula can name a stochastic scenario, it reads no row of a measure here.
-    And the derived value answers 0
+    Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
 
     Examples:
-      | path                               |
-      | /results/derived-values:calculate  |
+      | path                                 |
+      | /results/derived-values:calculate    |
       | /runs/{run}/derived-values:calculate |
+
+  Scenario Outline: A derived value that reads inputs alone answers on a network with stochastic scenarios
+    Given the scenarios network is solved
+    When the derived value sum(Generator.capital_cost) is calculated from <path>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers 15
+
+    Examples:
+      | path                                 |
+      | /results/derived-values:calculate    |
+      | /runs/{run}/derived-values:calculate |
+
+  Scenario: A figure that reads results is not worked out for a network with stochastic scenarios
+    When the scenarios network is solved
+    Then the stored figure "curtailment" of the scenarios network holds no value
+    And the stored figure "co2_emissions" of the scenarios network holds no value
+    And the stored figure "peak_line_loading" of the scenarios network holds no value
+    And the stored figure "installed_generator_capacity_by_carrier" of the scenarios network holds a value
+
+  Scenario: A figure that reads results is worked out as before for a network with no dimension
+    Given the gas price network "plain" with no stochastic scenarios
+    When the scenarios network is solved
+    Then the stored figure "curtailment" of the scenarios network holds 8.5
 
   Scenario Outline: A derived value that reads a measure of a network with no dimension answers as before
     Given the gas price network "plain" with no stochastic scenarios
@@ -165,15 +186,6 @@ Feature: Measures of one label
     Then the stored network names a measures file under "run_values"
     And the stored network names no measures file under "run_values_by_label"
     And the stored measures hold no stochastic scenario
-
-  Scenario: An app released before stochastic scenarios finds no measures of a network that holds them
-    When the scenarios network is solved
-    Then a reader of the key "run_values" alone finds no measures
-
-  Scenario: An app released before stochastic scenarios still finds the measures of a network with no dimension
-    Given the gas price network "plain" with no stochastic scenarios
-    When the scenarios network is solved
-    Then a reader of the key "run_values" alone finds the total of "opex" as 60.03
 
   Scenario: A solve of a network with stochastic scenarios is handed a key of its own for its measures
     Given the handovers that hold measures are recorded

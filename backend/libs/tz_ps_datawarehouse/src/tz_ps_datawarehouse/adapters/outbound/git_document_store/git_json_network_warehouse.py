@@ -2537,16 +2537,27 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         """``write`` takes the version's run values file and writes its successor."""
         commit_sha = self._get_commit_sha(key, version_id)
-        expected = _git.find_run_values_ref_sha(self._root, commit_sha, reader=self._reader)
+        names_labels = bool(self.get_record(key, version_id=VersionId(commit_sha)).dimensions)
+        expected = _git.find_run_values_ref_sha(
+            self._root, commit_sha, names_labels=names_labels, reader=self._reader
+        )
         with TemporaryDirectory() as scratch:
             fresh = Path(scratch) / "fresh.parquet"
             write(_git.find_run_values(self._root, commit_sha, Path(scratch)), fresh)
             self._write_after_any_pending_rename(
-                lambda: self._write_run_values_ref(key, commit_sha, fresh, expected)
+                lambda: self._write_run_values_ref(
+                    key, commit_sha, fresh, expected, names_labels=names_labels
+                )
             )
 
     def _write_run_values_ref(
-        self, key: NetworkKey, commit_sha: str, run_values: Path, expected: str
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        run_values: Path,
+        expected: str,
+        *,
+        names_labels: bool,
     ) -> None:
         """Under the lock a delete holds, so no ref outlives its version, and a merge
         that read the run values another write has since replaced raises."""
@@ -2560,7 +2571,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if not self._has_version(key, VersionId(commit_sha), refs):
                 raise_logged(logger, VersionNotFoundError(key, VersionId(commit_sha)))
             _git.write_run_values_ref(
-                self._root, commit_sha, run_values, expected=expected, writer=self._reads.writer
+                self._root,
+                commit_sha,
+                run_values,
+                expected=expected,
+                names_labels=names_labels,
+                writer=self._reads.writer,
             )
             if current_sha == commit_sha:
                 self._publish_version(key, *_build_segments(key), commit_sha)
@@ -2626,6 +2642,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 key,
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
+                _git.RUN_VALUES_BY_LABEL_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
                 _git.QUERY_ANSWERS_REFS_PREFIX,
                 _git.AGGREGATES_REFS_PREFIX,
@@ -2697,6 +2714,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 key,
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
+                _git.RUN_VALUES_BY_LABEL_REFS_PREFIX,
                 _git.FIGURES_REFS_PREFIX,
                 _git.QUERY_ANSWERS_REFS_PREFIX,
                 _git.AGGREGATES_REFS_PREFIX,
@@ -2807,7 +2825,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             for ref, sha in refs.list_under(GitJsonNetworkWarehouse.build_attempt_refs_prefix())
             if sha in shas
         ]
-        added = _git.list_run_values_refs_naming(refs.list_under(_git.RUN_VALUES_REFS_PREFIX), shas)
+        added = _git.list_run_values_refs_naming(
+            [
+                *refs.list_under(_git.RUN_VALUES_REFS_PREFIX),
+                *refs.list_under(_git.RUN_VALUES_BY_LABEL_REFS_PREFIX),
+            ],
+            shas,
+        )
         figures = _git.list_figures_refs_naming(refs.list_under(_git.FIGURES_REFS_PREFIX), shas)
         answers = _git.list_query_answers_refs_naming(
             refs.list_under(_git.QUERY_ANSWERS_REFS_PREFIX), shas
