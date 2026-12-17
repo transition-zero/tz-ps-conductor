@@ -14,7 +14,6 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     DUALS_NOT_REPORTED,
-    OBJECTIVE_CONSTANT,
     ComponentKey,
     ComponentSelection,
     ComponentType,
@@ -95,7 +94,6 @@ class SummaryGroup(TypedDict):
 
 class ResultsSummary(ResultSource):
     objective: ExtendedFloat | None
-    objective_constant: ExtendedFloat | None
     objective_detail: str | None
     solve_seconds: float | None
     timestep_count: int
@@ -166,10 +164,10 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
         a dual is listed. ``series_lengths`` names each output series, to read with
         read_output_series.
 
-        ``objective`` already includes ``objective_constant``: do not add the two.
-        ``objective_constant`` is the part the solve held apart, the capital cost of the
-        capacity an extendable component already holds. A solve that kept that capital
-        cost inside its objective reports an ``objective_constant`` of 0.
+        ``objective`` is the whole objective, so the capital cost of the capacity an
+        extendable component already holds is inside it. The solve keeps that cost apart,
+        as the ``objective_constant`` of the version's own metadata, which get_network
+        answers; this number already holds it, so do not add the two.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -179,7 +177,6 @@ def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
             summary: ResultsSummary = {
                 **source,
                 "objective": measurements.objective,
-                "objective_constant": _as_extended_float(record.metadata.get(OBJECTIVE_CONSTANT)),
                 "objective_detail": None if measurements.objective is not None else _NO_OBJECTIVE,
                 "solve_seconds": measurements.solve_seconds,
                 "timestep_count": len(record.timesteps),

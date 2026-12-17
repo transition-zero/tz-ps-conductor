@@ -40,7 +40,11 @@ def build_run_facts(
             label="Objective",
             value=_as_finite(objective),
             unit=None,
-            description="The objective the solve reached, with the objective constant included.",
+            description=(
+                "The objective the solve reached, with the objective constant included. A "
+                "run that set include_objective_constant itself, and reached its outcome "
+                "before Conductor added the two, holds the stored objective alone."
+            ),
         ),
         RunFact(
             name=SOLVE_SECONDS_FACT,

@@ -129,8 +129,8 @@ Each number keeps `ExtendedFloat`: a finite number, or `"Infinity"`, `"-Infinity
 The tools call Python, so the HTTP serializer that refuses a non-finite objective does not apply.
 A value that is absent is `null` with a reason. It is never zero.
 A stored `objective_constant` stays apart from the stored objective.
-The summary's `objective` holds the objective constant, which #3255 settled.
-A solve that keeps that capital cost inside its objective stores an `objective_constant` of 0.
+The summary's `objective` is the two added, and the summary returns no constant beside it, which #3255 settled.
+A reader that wants the stored split reads the version's own `metadata`, which `get_network` answers.
 
 A problem with integer variables has no duals, and HiGHS reports a dual of 0 for each row of one.
 The PyPSA solver then writes no `marginal_price`, no `mu` and no `mu_*` output, and one metadata key, `duals_not_reported`, with the reason.
@@ -331,7 +331,7 @@ The server instructions hold this guidance, apart from result values and from te
 
 Decided by the owner on 2026-12-08, for the clean-up of [#3173](https://github.com/transition-zero/tz-ps-conductor/issues/3173):
 
-- `objective` and `objective_constant` keep their stored meaning, and the tool description states it. No stored value changes (#3255).
+- `objective` and `objective_constant` keep PyPSA's meaning, the summary's `objective` is the two added, and the summary returns no constant beside it. Decided by the owner on [#3255](https://github.com/transition-zero/tz-ps-conductor/issues/3255) on 2026-12-16, which overturns the line this document carried from 2026-12-08.
 - A solve with no duals returns `null` for each dual, and the reason in a new field, `dual_detail` (#3257).
 - `get_results_summary` takes `constraint` to page the rows of one constraint by their binding count. No tool is added.
 - No version that lost outputs to #3249 needs a repair, because no release holds one.

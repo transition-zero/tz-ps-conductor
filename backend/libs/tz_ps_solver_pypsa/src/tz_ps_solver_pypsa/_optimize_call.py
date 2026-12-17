@@ -50,8 +50,8 @@ def build_optimize_arguments(
         if solver_options := _build_highs_options(params, default_algorithm):
             arguments["solver_options"] = solver_options
         arguments |= {"io_api": "direct", "set_names": params.get(PASS_NAMES_TO_SOLVER) is True}
-    # On, so that PyPSA calculates the objective constant and stores it apart: with it off
-    # PyPSA stores a constant of 0 and keeps that capital cost inside the objective.
+    # PyPSA's own current default, as #3255 decided: True for PyPSA 1.4. It moves to False
+    # with the pin to PyPSA 2.0, and the default in tz_ps_pypsa/solve_options.py with it.
     arguments[INCLUDE_OBJECTIVE_CONSTANT] = True
     arguments[ASSIGN_ALL_DUALS] = params.get(ASSIGN_ALL_DUALS) is not False
     for name in PYPSA_KEYWORD_OPTIONS:

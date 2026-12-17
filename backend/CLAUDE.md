@@ -755,6 +755,15 @@ Design: `docs/specs/2026-11-11-network-file-export-design.md`.
   reads them only from the version the run authored, never off the solve. The one
   exception is the applied-fixes record (`build_fix_applied_key`), which the runner reads
   off the solve because it decides how that version is written.
+- **`objective` and `objective_constant` keep PyPSA's meaning, and every surface that
+  reports one objective number reports the two added** (owner, 2026-12-16, issue 3255).
+  The solve passes `include_objective_constant` to PyPSA with PyPSA's own current default
+  as the value, which is `True` for PyPSA 1.4, and works no number out again on our side.
+  **A bump of the PyPSA pin to 2.0 moves that value to `False` with it,** in
+  `tz_ps_solver_pypsa/_optimize_call.py` and in the option's default in
+  `tz_ps_pypsa/solve_options.py`, because PyPSA changes its own default there. Only the
+  stored split moves; `find_total_objective` already adds the two, so no published number
+  moves. A reader that publishes one number never adds them itself.
 - **A run keeps the project name it was solved under.** Code that reads a run's network
   resolves the key with `tz_ps_runner.worker.read_current_key`, since the project may
   have been renamed since. **Code that answers a run's network to a client resolves it

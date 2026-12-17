@@ -481,9 +481,10 @@ components:
             network. `objective` and `objective_constant` add up to the objective
             every run and results route reports, where a number can hold it. A solve
             that kept that capital cost inside the objective stores an
-            `objective_constant` of 0. A run recorded before this release, which set
-            `include_objective_constant` itself, stores the two apart in the same way,
-            and the run's own `objective` holds the stored objective alone.
+            `objective_constant` of 0. A run that set `include_objective_constant`
+            itself, and reached its outcome before Conductor added the two, stores the
+            two apart in the same way, and the run's own `objective` holds the stored
+            objective alone.
         results_run_id:
           type: [string, 'null']
           description: >-
@@ -4260,9 +4261,9 @@ components:
           description: >-
             The objective the solve reached, with the objective constant included, so
             the capital cost of the capacity an extendable component already holds is
-            inside it. A run recorded before this release, which set
-            `include_objective_constant` itself, holds the stored objective alone here,
-            while its results report the total. Null until the run
+            inside it. A run that set `include_objective_constant` itself, and reached
+            its outcome before Conductor added the two, holds the stored objective alone
+            here, while its results report the total. Null until the run
             succeeds; for a run that succeeded before runs kept it; for a solver that
             reported none; and when the solved version's record could not be read. A
             null objective therefore does not mean an old run.

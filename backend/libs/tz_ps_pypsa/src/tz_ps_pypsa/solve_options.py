@@ -250,6 +250,8 @@ PYPSA_SOLVE_OPTIONS = SolveOptions(
             "best answer can give different component values under the two settings. The "
             "solver's gap applies to the objective it works on, so a model with integer "
             "variables can accept an answer with a different total.",
+            # PyPSA's own current default, as #3255 decided: True for PyPSA 1.4. It moves to
+            # False with the pin to PyPSA 2.0.
             default=True,
         ),
         _build_flag(

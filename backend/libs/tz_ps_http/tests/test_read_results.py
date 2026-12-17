@@ -448,7 +448,7 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
     assert "no results" in _text(result)
 
 
-def test_the_summary_answers_the_total_objective_and_the_constant_inside_it(
+def test_the_summary_answers_the_total_objective_and_no_constant_beside_it(
     call_tool: CallTool, save_solved_network: Callable[..., str]
 ) -> None:
     # Arrange
@@ -459,7 +459,7 @@ def test_the_summary_answers_the_total_objective_and_the_constant_inside_it(
 
     # Assert
     assert summary["objective"] == pytest.approx(65_732.28)
-    assert summary["objective_constant"] == pytest.approx(200.0)
+    assert "objective_constant" not in summary
 
 
 def test_a_number_that_is_not_finite_comes_back_as_it_is_stored(
@@ -622,7 +622,7 @@ def test_a_cell_read_keeps_every_timestep_only_when_a_row_varies_over_time() -> 
     assert kept == [[0, 1], []]
 
 
-def test_the_objective_holds_the_cost_of_capacity_that_exists_and_the_constant_stands_apart(
+def test_the_objective_holds_the_capital_cost_of_the_capacity_that_exists(
     call_tool: CallTool, solve_network: Callable[..., str], letter_case_network: Network
 ) -> None:
     # Arrange
@@ -635,17 +635,16 @@ def test_the_objective_holds_the_cost_of_capacity_that_exists_and_the_constant_s
     # Assert
     energy_cost = 60.0 * (10.0 + 30.0 + 50.0)
     assert summary["objective"] == pytest.approx(energy_cost + 20.0 * 10.0)
-    assert summary["objective_constant"] == pytest.approx(20.0 * 10.0)
 
 
-def test_the_summary_s_description_says_which_number_holds_the_constant(
+def test_the_summary_s_description_says_the_objective_holds_the_constant(
     tools: dict[str, Tool],
 ) -> None:
     # Act
     description = " ".join((tools["get_results_summary"].description or "").split())
 
     # Assert
-    assert "``objective`` already includes ``objective_constant``" in description
+    assert "``objective`` is the whole objective" in description
     assert "do not add the two" in description
 
 
