@@ -385,7 +385,7 @@ class MeasuresBackfill:
             raise MeasuresNotWorkedOutError(framework)
         work_id = build_measures_work_id(key, version)
         handover = self._handovers.build_measures_handover(
-            work_id, holds_labels=bool(record.dimensions)
+            work_id, holds_a_dimension=bool(record.dimensions)
         )
         written = handover.run_values
         if written is None:

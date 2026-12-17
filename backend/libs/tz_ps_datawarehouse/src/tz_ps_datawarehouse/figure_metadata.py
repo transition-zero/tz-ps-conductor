@@ -209,10 +209,10 @@ def build_figure_metadata(
     )
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
-    holds_labels = bool(document.get(_DIMENSIONS))
+    holds_a_dimension = bool(document.get(_DIMENSIONS))
     built: dict[str, str] = {}
     for figure in outstanding:
-        if holds_labels and figure.is_result_figure:
+        if holds_a_dimension and figure.is_result_figure:
             stored = _build_figure_of_no_one_label(figure)
         else:
             stored = _calculate_figure_entry(figure, sources, steps, counts, limits)
@@ -221,10 +221,8 @@ def build_figure_metadata(
 
 
 def _build_figure_of_no_one_label(figure: Figure) -> StoredFigure:
-    """A figure is one stored number, and a network that holds a dimension holds a result
-    for each label, so no one number answers it. It holds no value, and the filling job
-    does not come back to it: read by the plain name, a result holds no cell, and the
-    figure would store 0 as a number it worked out."""
+    """No value, and not fillable: a network that holds a dimension holds no result under
+    its plain name, so the figure worked out would store 0."""
     logger.info(
         "figure %r reads results, and this network holds them for each label of a dimension, "
         "so it is not worked out",

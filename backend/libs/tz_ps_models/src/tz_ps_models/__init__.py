@@ -48,6 +48,7 @@ from tz_ps_models.dimensions import (
     NetworkDimension,
 )
 from tz_ps_models.errors import (
+    AmbiguousRunValuesKeyError,
     AttachedComponentRenameError,
     AttributeFailure,
     ConstraintCheckError,
@@ -458,6 +459,7 @@ __all__ = [
     "ComponentType",
     "CurveSupport",
     "FieldReference",
+    "AmbiguousRunValuesKeyError",
     "AttachedComponentRenameError",
     "GroupOrderError",
     "UndeclarableFigureError",

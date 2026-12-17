@@ -51,6 +51,8 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    DimensionLabel,
+    NetworkDimension,
     NetworkKey,
     NetworkModel,
     Parameter,
@@ -1203,6 +1205,49 @@ class TestTheDocumentPublishesThePartitions:
                 )
 
         assert self._series_of(network_warehouse) == _long_values()
+
+
+def test_run_values_added_to_a_network_that_holds_a_dimension_leave_no_older_key(
+    tmp_path: Path,
+    project_warehouse: JsonProjectWarehouse,
+    network_warehouse: JsonNetworkWarehouse,
+    build_solved_handover: Callable[..., Any],
+) -> None:
+    # Arrange
+    project_warehouse.create(_project())
+    network = _network()
+    network.set_dimensions(
+        [NetworkDimension(name="scenario", labels=(DimensionLabel(key="low", name="Low"),))]
+    )
+    version = network_warehouse.add(network, "v1").version_id
+    path = build_network_record_path(tmp_path, "acme", "baseline")
+
+    def add_run_values(measure: str) -> None:
+        added = build_solved_handover(
+            run_values=[("measure", measure, "Generator", "gas", None, None, 70.0)],
+            computed_measures=(measure,),
+            prefix=f"measures/{measure}",
+        ).handover.run_values
+        network_warehouse.update_run_values(KEY, added, version_id=version)
+
+    add_run_values("revenue")
+    older = "run_values-older.parquet"
+    (path.parent / older).write_bytes(b"rows that name no label")
+    _rewrite(path, run_values=older)
+    assert json.loads(path.read_text(encoding="utf-8"))["run_values_by_label"]
+
+    # Act
+    add_run_values("supply")
+
+    # Assert
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert "run_values" not in stored
+    assert (path.parent / stored["run_values_by_label"]).is_file()
+    assert not (path.parent / older).exists()
+    assert [name.name for name in network_warehouse.list_run_value_names(KEY)] == [
+        "revenue",
+        "supply",
+    ]
 
 
 def test_a_record_whose_network_block_lacks_an_identity_is_corrupt_to_a_key_listing(

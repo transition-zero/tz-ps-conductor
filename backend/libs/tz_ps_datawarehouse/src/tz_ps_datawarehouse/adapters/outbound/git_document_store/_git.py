@@ -1670,8 +1670,8 @@ def build_run_values_file_name(document: Mapping[str, Any]) -> str:
     return RUN_VALUES_BY_LABEL_FILE if holds_a_dimension(document) else RUN_VALUES_FILE
 
 
-def build_run_values_ref(commit_sha: str, *, names_labels: bool = False) -> str:
-    prefix = RUN_VALUES_BY_LABEL_REFS_PREFIX if names_labels else RUN_VALUES_REFS_PREFIX
+def build_run_values_ref(commit_sha: str, *, holds_a_dimension: bool) -> str:
+    prefix = RUN_VALUES_BY_LABEL_REFS_PREFIX if holds_a_dimension else RUN_VALUES_REFS_PREFIX
     return f"{prefix}{commit_sha}"
 
 
@@ -1868,7 +1868,7 @@ def find_run_values_blob(
         name = _read_run_values_file_name(root, entries, reader)
     added = find_ref_sha(
         root,
-        build_run_values_ref(commit_sha, names_labels=name == RUN_VALUES_BY_LABEL_FILE),
+        build_run_values_ref(commit_sha, holds_a_dimension=name == RUN_VALUES_BY_LABEL_FILE),
         reader=reader,
     )
     found = added or held.get(name)
@@ -1876,9 +1876,8 @@ def find_run_values_blob(
 
 
 _RUN_VALUES_FILE_NAMES: dict[str, str] = {}
-"""By the sha of a version's document. The sha names one content in every warehouse, so
-an entry never goes stale, and each lookup of a version with no dimension would otherwise
-parse its whole document."""
+"""By the sha of a version's document, which names one content in every warehouse, so an
+entry never goes stale."""
 
 
 def _holds_the_older_name(
@@ -1886,7 +1885,8 @@ def _holds_the_older_name(
 ) -> bool:
     if RUN_VALUES_FILE in held:
         return True
-    return find_ref_sha(root, build_run_values_ref(commit_sha), reader=reader) is not None
+    older = build_run_values_ref(commit_sha, holds_a_dimension=False)
+    return find_ref_sha(root, older, reader=reader) is not None
 
 
 def _read_run_values_file_name(
@@ -1922,11 +1922,11 @@ def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeE
 
 
 def find_run_values_ref_sha(
-    root: Path, commit_sha: str, *, names_labels: bool = False, reader: GitReader | None = None
+    root: Path, commit_sha: str, *, holds_a_dimension: bool, reader: GitReader | None = None
 ) -> str:
     """The version's run values ref's sha, or UNBORN when none were added after its
-    commit. ``names_labels`` is whether the version holds a dimension."""
-    ref = build_run_values_ref(commit_sha, names_labels=names_labels)
+    commit."""
+    ref = build_run_values_ref(commit_sha, holds_a_dimension=holds_a_dimension)
     return find_ref_sha(root, ref, reader=reader) or UNBORN
 
 
@@ -1936,14 +1936,13 @@ def write_run_values_ref(
     run_values: Path,
     *,
     expected: str,
-    names_labels: bool = False,
+    holds_a_dimension: bool,
     writer: GitWriter | None = None,
 ) -> None:
     """Points the version's run values ref at ``run_values``' bytes. Raises GitCommandError
     when the ref no longer holds ``expected``, which the caller reads before it reads the
-    run values ``run_values`` was built from. ``names_labels`` is whether the version holds
-    a dimension."""
-    ref = build_run_values_ref(commit_sha, names_labels=names_labels)
+    run values ``run_values`` was built from."""
+    ref = build_run_values_ref(commit_sha, holds_a_dimension=holds_a_dimension)
     (blob_sha,) = write_objects_from_files(root, [run_values])
     update_refs(root, [RefUpdate(ref, blob_sha, expected)], writer=writer)
 

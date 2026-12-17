@@ -100,7 +100,7 @@ def label_measures_given_a_solve_that_keeps_no_measures(
     def build_without_run_values(
         space: HandoverSpace, job_id: str, attempt: int, **_: Any
     ) -> NetworkHandover:
-        record = build_output_handover(space, job_id, attempt).as_record()
+        record = build_output_handover(space, job_id, attempt, holds_a_dimension=False).as_record()
         return space.build_handover_from_record(record.model_copy(update={"run_values": None}))
 
     with monkeypatch.context() as patched:
@@ -411,30 +411,37 @@ def label_measures_then_no_file_under(
     assert _find_git_measures(stochastic_solve_context, key) is None
 
 
-def _read_stored_coordinates(context: ScenariosContext) -> list[str | None]:
+def _read_stored_coordinates_by_measure(context: ScenariosContext) -> dict[str, list[str | None]]:
     file = _find_any_measures_file(context)
     rows = duckdb.execute(
-        "SELECT DISTINCT coordinates FROM read_parquet(?) WHERE kind = 'measure' "
-        "ORDER BY coordinates NULLS FIRST",
+        "SELECT name, list(DISTINCT coordinates ORDER BY coordinates NULLS FIRST) "
+        "FROM read_parquet(?) WHERE kind = 'measure' GROUP BY name",
         [file.as_posix()],
     ).fetchall()
-    return [row[0] for row in rows]
+    return dict(rows)
 
 
 @then(
-    parsers.parse(
-        'the stored measures hold the stochastic scenarios "{first}" and "{second}" and no other'
+    parsers.re(
+        r"the stored rows of each measure but (?P<absent>.+) name the stochastic scenarios "
+        r'"(?P<first>[^"]+)" and "(?P<second>[^"]+)" and no other$'
     )
 )
 def label_measures_then_the_stored_scenarios(
-    scenarios_context: ScenariosContext, first: str, second: str
+    scenarios_context: ScenariosContext, absent: str, first: str, second: str
 ) -> None:
-    assert _read_stored_coordinates(scenarios_context) == [first, second]
+    """``absent`` names each measure the network has no component for, which holds no row."""
+    declared = {measure.name for measure in tz_ps_pypsa.PyPSAFramework().measures}
+    expected = dict.fromkeys(declared - set(ast.literal_eval(f"({absent},)")), [first, second])
+    held = _read_stored_coordinates_by_measure(scenarios_context)
+    assert held == expected, held
 
 
 @then("the stored measures hold no stochastic scenario")
 def label_measures_then_no_stored_scenario(scenarios_context: ScenariosContext) -> None:
-    assert _read_stored_coordinates(scenarios_context) == [None]
+    held = _read_stored_coordinates_by_measure(scenarios_context)
+    assert held
+    assert held == dict.fromkeys(held, [None])
 
 
 def _list_released_reads(

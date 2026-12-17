@@ -239,6 +239,19 @@ def test_a_report_names_its_own_handover_and_not_the_one_of_an_earlier_step() ->
     )
 
 
+def test_the_record_of_a_network_with_no_dimension_names_no_run_values_by_label() -> None:
+    """A release from before that key refuses a record that holds it, a null one included."""
+    run_id = "record-an-earlier-release-reads"
+
+    _build_outputs(run_id).write_output("shape", _build_one_bus_in_memory())
+
+    key = ObjectKey(f"workflow-run/{run_id}/shape/recorded/output.json")
+    with get_object_store().open_for_read_seekable(key) as stream:
+        record = json.loads(stream.read().decode("utf-8"))
+    assert "run_values_by_label" not in record["value"]["network"]
+    assert record["value"]["network"]["topology"]
+
+
 def test_a_report_reads_back_once_the_network_of_an_earlier_step_is_gone() -> None:
     run_id = "report-that-outlives-an-earlier-step"
     outputs = _write_a_report_of_a_replayed_network(run_id)

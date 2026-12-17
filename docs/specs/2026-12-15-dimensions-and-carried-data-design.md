@@ -1151,6 +1151,8 @@ PyPSA indexes its statistics on a stochastic network by stochastic scenario, wit
 
 Capital cost appears in full in every stochastic scenario's rows, so a sum across labels counts it more than once. No route adds across labels (decision D16).
 
+Three measures are made from the bus price: `load_weighted_price`, `revenue` and `congestion_rent`. PyPSA holds a stochastic scenario's price multiplied by its weight (section 8.6), so `build_measure_values` divides each of the three by that weight, and every measure of one label is in one unit. The stored `marginal_price` is not divided (decision D18). A stochastic scenario of weight 0 has no price to recover, and holds no row of the three. The division assumes no risk preference: the objective then weights a stochastic scenario's operating cost by more than its weight, so the work that adds the risk options must settle these three measures again. That case was not run.
+
 PostgreSQL keeps no measures today, so measures by label reach git and JSON only.
 
 #### 8.8 Export

@@ -11,6 +11,7 @@ from tz_ps_datawarehouse.adapters.outbound._run_kinds import (
 )
 from tz_ps_datawarehouse.solved_network import SolvedNetworkWriter
 from tz_ps_models import (
+    AmbiguousRunValuesKeyError,
     FailureReason,
     HandoverInput,
     HandoverKeys,
@@ -38,7 +39,7 @@ def space(object_store: ObjectStore, handover_writer: SolvedNetworkWriter) -> Ha
 def _write(space: HandoverSpace, job_id: str, attempt: int) -> None:
     for handover in (
         space.build_input_handover(job_id, attempt),
-        space.build_output_handover(job_id, attempt),
+        space.build_output_handover(job_id, attempt, holds_a_dimension=False),
     ):
         with handover.open_topology_for_write() as stream:
             stream.write(b"{}")
@@ -58,7 +59,7 @@ class TestWhereTheObjectsSit:
     def test_the_output_sits_under_its_own_segment_with_its_run_values(
         self, space: HandoverSpace
     ) -> None:
-        record = space.build_output_handover("job-7", 1).as_record()
+        record = space.build_output_handover("job-7", 1, holds_a_dimension=False).as_record()
 
         assert record == HandoverKeys(
             topology=ObjectKey("handover/job-7/1/output/topology.json"),
@@ -68,15 +69,15 @@ class TestWhereTheObjectsSit:
 
     def test_two_attempts_of_one_job_do_not_share_a_key(self, space: HandoverSpace) -> None:
         assert (
-            space.build_output_handover("job-7", 1).as_record()
-            != space.build_output_handover("job-7", 2).as_record()
+            space.build_output_handover("job-7", 1, holds_a_dimension=False).as_record()
+            != space.build_output_handover("job-7", 2, holds_a_dimension=False).as_record()
         )
 
     def test_the_same_attempt_answers_the_same_keys_twice(self, space: HandoverSpace) -> None:
         """A publish replays in a later process and must read what the solve wrote."""
         assert (
-            space.build_output_handover("job-7", 1).as_record()
-            == space.build_output_handover("job-7", 1).as_record()
+            space.build_output_handover("job-7", 1, holds_a_dimension=False).as_record()
+            == space.build_output_handover("job-7", 1, holds_a_dimension=False).as_record()
         )
 
 
@@ -210,7 +211,7 @@ class TestTheRunValuesOfANetworkThatHoldsADimension:
     ) -> None:
         arguments = ("job-7", 1) if built == "build_output_handover" else ("work-7",)
 
-        handover = getattr(space, built)(*arguments, holds_labels=True)
+        handover = getattr(space, built)(*arguments, holds_a_dimension=True)
 
         record = handover.as_record()
         assert handover.run_values is not None
@@ -225,7 +226,7 @@ class TestTheRunValuesOfANetworkThatHoldsADimension:
     ) -> None:
         arguments = ("job-7", 1) if built == "build_output_handover" else ("work-7",)
 
-        record = getattr(space, built)(*arguments).as_record()
+        record = getattr(space, built)(*arguments, holds_a_dimension=False).as_record()
 
         assert record.run_values_by_label is None
         assert record.run_values == ObjectKey(
@@ -259,13 +260,16 @@ class TestTheRunValuesOfANetworkThatHoldsADimension:
         assert keys.run_values_by_label is None
 
     def test_a_handover_names_its_run_values_under_one_key(self) -> None:
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError) as refused:
             HandoverKeys(
                 topology=ObjectKey("t.json"),
                 series=ObjectKey("s.parquet"),
                 run_values=ObjectKey("r.parquet"),
                 run_values_by_label=ObjectKey("l.parquet"),
             )
+
+        (error,) = refused.value.errors()
+        assert isinstance(error["ctx"]["error"], AmbiguousRunValuesKeyError)
 
     @pytest.mark.parametrize("kind", ["input", "target"])
     def test_the_stored_run_holds_no_run_values_key_for_that_app_to_read(self, kind: str) -> None:

@@ -161,6 +161,11 @@ Feature: Measures of one label
     When the measures query POST /values:query {"expressions": ["Generator.capital_cost", "opex(Generator)"], "group_by": ["component"]} is sent
     Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
 
+  Scenario: A values query of a network that is not solved answers that before it asks for a label
+    Given the scenarios network is saved
+    When the measures query POST /values:query {"expression": "sum(opex(Generator))"} is sent
+    Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
+
   Scenario: A values query of inputs alone still answers for a network with stochastic scenarios
     Given the scenarios network is solved
     When the measures query POST /values:query {"expression": "sum(Generator.capital_cost)"} is sent
@@ -216,7 +221,8 @@ Feature: Measures of one label
   Scenario: A solve of a network with stochastic scenarios keeps every measure for each of them
     When the scenarios network is solved
     Then the solved network holds every measure PyPSA declares
-    And the stored measures hold the stochastic scenarios "scenario=high" and "scenario=low" and no other
+    # The network has no line and no storage, so three measures hold no row.
+    And the stored rows of each measure but "congestion_rent", "optimal_energy_capacity", "installed_energy_capacity" name the stochastic scenarios "scenario=high" and "scenario=low" and no other
 
   Scenario: A network with stochastic scenarios names its measures file under a key of its own
     When the scenarios network is solved

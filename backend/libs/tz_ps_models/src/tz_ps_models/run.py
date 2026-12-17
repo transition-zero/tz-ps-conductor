@@ -10,7 +10,7 @@ from typing import Annotated, Literal, NamedTuple, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
-from tz_ps_models.errors import UnpinnedNetworkError
+from tz_ps_models.errors import AmbiguousRunValuesKeyError, UnpinnedNetworkError
 from tz_ps_models.float_array import NON_FINITE_BY_SPELLING
 from tz_ps_models.job import Job
 from tz_ps_models.object_key import ObjectKey
@@ -46,7 +46,9 @@ class HandoverKeys(BaseModel):
     @model_validator(mode="after")
     def _validate_one_run_values_key(self) -> Self:
         if self.run_values is not None and self.run_values_by_label is not None:
-            raise ValueError("a handover names its run values under one key, not both")
+            raise AmbiguousRunValuesKeyError(
+                "a handover names its run values under one key, not both"
+            )
         return self
 
 

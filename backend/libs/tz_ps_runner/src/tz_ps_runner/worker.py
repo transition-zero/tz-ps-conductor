@@ -416,7 +416,7 @@ class LocalSolveWorker:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._write_the_input(task, key, read_from)
         request = self._build_solve_request(
-            task, run, input_handover, holds_labels=bool(record.dimensions)
+            task, run, input_handover, holds_a_dimension=bool(record.dimensions)
         )
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
@@ -432,8 +432,10 @@ class LocalSolveWorker:
             return self._discard_the_cancelled_attempt(task.job_id)
         input_handover = self._handover.build_handover_from_record(input.keys)
         with _report_a_storage_failure():
-            holds_labels = bool(list_handover_dimension_names(input_handover))
-        request = self._build_solve_request(task, run, input_handover, holds_labels=holds_labels)
+            holds_a_dimension = bool(list_handover_dimension_names(input_handover))
+        request = self._build_solve_request(
+            task, run, input_handover, holds_a_dimension=holds_a_dimension
+        )
         return self._solve_unless_cancelled(task.job_id, solver, request)
 
     def _find_missing_input_key(self, keys: HandoverKeys) -> ObjectKey | None:
@@ -517,7 +519,7 @@ class LocalSolveWorker:
         return input_handover
 
     def _build_solve_request(
-        self, task: SolveTask, run: Run, input_handover: NetworkHandover, *, holds_labels: bool
+        self, task: SolveTask, run: Run, input_handover: NetworkHandover, *, holds_a_dimension: bool
     ) -> SolveRequest:
         log = _AttemptLog(self._log, task.job_id, task.attempt)
         # A recovered step repeats its attempt, so the lines its first run wrote go.
@@ -528,7 +530,7 @@ class LocalSolveWorker:
             method=run.method,
             input_handover=input_handover,
             output_handover=self._handover.build_output_handover(
-                task.job_id, task.attempt, holds_labels=holds_labels
+                task.job_id, task.attempt, holds_a_dimension=holds_a_dimension
             ),
             log=log,
             log_context=build_log_context(),
@@ -601,9 +603,7 @@ class LocalSolveWorker:
     ) -> HandoverKeys:
         """``solved`` without its run values where they hold a set of rows for each label and
         ``target`` names only ``run_values``, the key an app released before dimensions
-        reads and adds every row of. A run store keeps that key alone of a target's keys, so
-        such a target holds no run values, and the measures job adds them to the version a
-        later save stores."""
+        reads and adds every row of."""
         if solved.run_values_by_label is None or target.run_values is None:
             return solved
         logger.warning(

@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pypsa
 import pytest
@@ -515,9 +516,14 @@ def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Netw
 
 @pytest.fixture(scope="module")
 def priced_by_scenario() -> pypsa.Network:
-    """One bus whose price is 5 at the first snapshot and 50 at the second in both stochastic
-    scenarios, which PyPSA gives already weighted by the probability of 0.5. The load is 1
-    then 9 in "low" and 4 then 8 in "high"."""
+    """One bus whose price is 10 at the first snapshot and 100 at the second in both
+    stochastic scenarios. PyPSA holds each multiplied by the scenario's probability: 2.5 and
+    25 in "low", 7.5 and 75 in "high". The load is 1 then 9 in "low" and 4 then 8 in "high",
+    and the cheap generator supplies 5 of it at most."""
+    return _solve_priced_by_scenario({"low": 0.25, "high": 0.75})
+
+
+def _solve_priced_by_scenario(weights: dict[str, float]) -> pypsa.Network:
     logging.getLogger("linopy").setLevel(logging.WARNING)
     network = pypsa.Network()
     network.set_snapshots(range(2))
@@ -525,27 +531,137 @@ def priced_by_scenario() -> pypsa.Network:
     network.add("Generator", "cheap", bus="b", p_nom=5, marginal_cost=10)
     network.add("Generator", "dear", bus="b", p_nom=100, marginal_cost=100)
     network.add("Load", "demand", bus="b", p_set=[1.0, 9.0])
-    network.set_scenarios({"low": 0.5, "high": 0.5})
+    network.set_scenarios(weights)
     network.c.loads.dynamic.p_set.loc[:, ("high", "demand")] = [4.0, 8.0]
     network.optimize(include_objective_constant=False)
     return network
 
 
+_BOTH_SCENARIOS = {"low": "low", "high": "high"}
+
+
 @requires_pypsa
-def test_a_load_weighted_price_weights_by_the_withdrawal_of_its_own_stochastic_scenario(
+def test_a_load_weighted_price_of_a_stochastic_scenario_is_its_own_price_and_withdrawal(
     priced_by_scenario: pypsa.Network,
 ) -> None:
     # Act
     frame = build_measure_values(
-        priced_by_scenario,
-        names={"load_weighted_price"},
-        scenarios={"low": "low", "high": "high"},
+        priced_by_scenario, names={"load_weighted_price"}, scenarios=_BOTH_SCENARIOS
     )
 
     # Assert
     held = {str(row.coordinates): row.value for row in frame.itertuples()}
     assert held == pytest.approx(
-        {"scenario=low": 455 / 10, "scenario=high": 420 / 12}, rel=0, abs=UNROUNDED
+        {"scenario=low": 910 / 10, "scenario=high": 840 / 12}, rel=0, abs=SOLVE_NOISE
+    )
+
+
+@requires_pypsa
+def test_a_revenue_of_a_stochastic_scenario_is_at_the_scenario_s_own_price(
+    priced_by_scenario: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(priced_by_scenario, names={"revenue"}, scenarios=_BOTH_SCENARIOS)
+
+    # Assert
+    totals = frame.loc[frame["timestep_index"].isna()]
+    assert {
+        (str(row.coordinates), row.component_name): row.value for row in totals.itertuples()
+    } == pytest.approx(
+        {
+            ("scenario=low", "cheap"): 1 * 10 + 5 * 100,
+            ("scenario=low", "dear"): 4 * 100,
+            ("scenario=low", "demand"): -(1 * 10 + 9 * 100),
+            ("scenario=high", "cheap"): 4 * 10 + 5 * 100,
+            ("scenario=high", "dear"): 3 * 100,
+            ("scenario=high", "demand"): -(4 * 10 + 8 * 100),
+        },
+        rel=0,
+        abs=SOLVE_NOISE,
+    )
+    over_time = frame.loc[frame["timestep_index"].notna() & (frame["component_name"] == "cheap")]
+    assert {
+        (str(row.coordinates), row.timestep_index): row.value for row in over_time.itertuples()
+    } == pytest.approx(
+        {
+            ("scenario=low", 0): 10.0,
+            ("scenario=low", 1): 500.0,
+            ("scenario=high", 0): 40.0,
+            ("scenario=high", 1): 500.0,
+        },
+        rel=0,
+        abs=SOLVE_NOISE,
+    )
+
+
+@requires_pypsa
+def test_a_stochastic_scenario_of_no_probability_holds_no_measure_made_from_its_price() -> None:
+    # Arrange
+    network = _solve_priced_by_scenario({"low": 1.0, "high": 0.0})
+
+    # Act
+    frame = build_measure_values(
+        network, names={"load_weighted_price", "revenue", "opex"}, scenarios=_BOTH_SCENARIOS
+    )
+
+    # Assert
+    held = {(str(row.name), str(row.coordinates)) for row in frame.itertuples()}
+    assert held == {
+        ("load_weighted_price", "scenario=low"),
+        ("revenue", "scenario=low"),
+        ("opex", "scenario=low"),
+        ("opex", "scenario=high"),
+    }
+    assert np.isfinite(frame["value"].to_numpy()).all()
+
+
+@pytest.fixture(scope="module")
+def congested_by_scenario() -> pypsa.Network:
+    """The cheap zone's price is 10 and the dear zone's is 50 while the line is full. The
+    line carries its 70 MW at the first snapshot alone in "low", where the second needs 60,
+    and at both in "high". The probabilities differ, so a rent divided by the other
+    scenario's is wrong."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    network = pypsa.Network()
+    network.set_snapshots(range(2))
+    network.add("Bus", "zone_1")
+    network.add("Bus", "zone_2")
+    network.add("Generator", "cheap", bus="zone_1", p_nom=200, marginal_cost=10)
+    network.add("Generator", "dear", bus="zone_2", p_nom=200, marginal_cost=50)
+    network.add("Load", "load_2", bus="zone_2", p_set=[100.0, 60.0])
+    network.add("Line", "line_1", bus0="zone_1", bus1="zone_2", x=0.1, r=0.01, s_nom=70)
+    network.set_scenarios({"low": 0.25, "high": 0.75})
+    network.c.loads.dynamic.p_set.loc[:, ("high", "load_2")] = [100.0, 120.0]
+    network.optimize(include_objective_constant=False)
+    return network
+
+
+@requires_pypsa
+def test_a_congestion_rent_of_a_stochastic_scenario_is_at_the_scenario_s_own_prices(
+    congested_by_scenario: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(
+        congested_by_scenario, names={"congestion_rent"}, scenarios=_BOTH_SCENARIOS
+    )
+
+    # Assert
+    totals = frame.loc[frame["timestep_index"].isna()]
+    assert totals.groupby("coordinates", observed=True)["value"].sum().to_dict() == pytest.approx(
+        {"scenario=low": 70 * 40, "scenario=high": 2 * 70 * 40}, rel=0, abs=SOLVE_NOISE
+    )
+    over_time = frame.loc[frame["timestep_index"].notna()]
+    assert over_time.groupby(["coordinates", "timestep_index"], observed=True)[
+        "value"
+    ].sum().to_dict() == pytest.approx(
+        {
+            ("scenario=low", 0): 2800.0,
+            ("scenario=low", 1): 0.0,
+            ("scenario=high", 0): 2800.0,
+            ("scenario=high", 1): 2800.0,
+        },
+        rel=0,
+        abs=SOLVE_NOISE,
     )
 
 

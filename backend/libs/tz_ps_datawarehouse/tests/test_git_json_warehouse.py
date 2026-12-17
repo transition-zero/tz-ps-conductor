@@ -1408,13 +1408,13 @@ class TestRunValuesAddedToAVersionGoWithIt:
         ]
 
     @pytest.fixture(params=[False, True], ids=["no dimension", "a dimension"])
-    def names_labels(self, request: pytest.FixtureRequest) -> bool:
+    def holds_a_dimension(self, request: pytest.FixtureRequest) -> bool:
         return bool(request.param)
 
     @staticmethod
-    def _build_network(names_labels: bool) -> NetworkModel:
+    def _build_network(holds_a_dimension: bool) -> NetworkModel:
         network = _network()
-        if names_labels:
+        if holds_a_dimension:
             network.set_dimensions(
                 [
                     NetworkDimension(
@@ -1478,7 +1478,13 @@ class TestRunValuesAddedToAVersionGoWithIt:
         first = warehouse.add(self._build_network(True), "v1")
         planted = tmp_path / "planted.parquet"
         planted.write_bytes(b"rows that name no label")
-        _git.write_run_values_ref(tmp_path, str(first.version_id), planted, expected=_git.UNBORN)
+        _git.write_run_values_ref(
+            tmp_path,
+            str(first.version_id),
+            planted,
+            expected=_git.UNBORN,
+            holds_a_dimension=False,
+        )
         planted.unlink()
 
         # Act
@@ -1503,7 +1509,13 @@ class TestRunValuesAddedToAVersionGoWithIt:
         assert held is not None
         planted = tmp_path / "planted.parquet"
         planted.write_bytes(b"rows that name no label")
-        _git.write_run_values_ref(tmp_path, str(first.version_id), planted, expected=_git.UNBORN)
+        _git.write_run_values_ref(
+            tmp_path,
+            str(first.version_id),
+            planted,
+            expected=_git.UNBORN,
+            holds_a_dimension=False,
+        )
         planted.unlink()
 
         # Act
@@ -1645,11 +1657,11 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
-        names_labels: bool,
+        holds_a_dimension: bool,
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(self._build_network(names_labels), "v1")
+        first = warehouse.add(self._build_network(holds_a_dimension), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act
@@ -1664,10 +1676,10 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
-        names_labels: bool,
+        holds_a_dimension: bool,
     ) -> None:
         # Arrange
-        network = self._build_network(names_labels)
+        network = self._build_network(holds_a_dimension)
         project_warehouse.create(_project())
         first = warehouse.add(network, "v1")
         second = warehouse.update(KEY, network, "v2", parent_version_id=first.version_id)
@@ -1675,7 +1687,9 @@ class TestRunValuesAddedToAVersionGoWithIt:
         self._add_run_values(warehouse, build_solved_handover, second.version_id)
         self._add_run_values(warehouse, build_solved_handover, third.version_id)
         kept = self._list_run_values_refs(tmp_path)
-        kept.remove(_git.build_run_values_ref(str(second.version_id), names_labels=names_labels))
+        kept.remove(
+            _git.build_run_values_ref(str(second.version_id), holds_a_dimension=holds_a_dimension)
+        )
 
         # Act
         warehouse.delete_version(KEY, second.version_id)
@@ -1689,11 +1703,11 @@ class TestRunValuesAddedToAVersionGoWithIt:
         warehouse: GitJsonNetworkWarehouse,
         project_warehouse: GitJsonProjectWarehouse,
         build_solved_handover: Callable[..., Any],
-        names_labels: bool,
+        holds_a_dimension: bool,
     ) -> None:
         # Arrange
         project_warehouse.create(_project())
-        first = warehouse.add(self._build_network(names_labels), "v1")
+        first = warehouse.add(self._build_network(holds_a_dimension), "v1")
         self._add_run_values(warehouse, build_solved_handover, first.version_id)
 
         # Act
