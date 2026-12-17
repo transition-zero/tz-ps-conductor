@@ -21,6 +21,7 @@ export default defineConfig({
 				"config-document.spec.ts",
 				"settings-apply.spec.ts",
 				"settings-controller.spec.ts",
+				"staged-tips.spec.ts",
 				"payload.spec.ts",
 				"desktop-log.spec.ts",
 				"updates.spec.ts",

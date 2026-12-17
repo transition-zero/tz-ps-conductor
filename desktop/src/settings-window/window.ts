@@ -14,6 +14,7 @@ import type { InstallProgress } from "../gurobi.ts";
 import type { ProductTips } from "../product-tips.ts";
 import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
+import { StagedTips } from "./staged-tips.ts";
 
 const PAGE = path.join(import.meta.dirname, "index.html");
 const PAGE_URL = pathToFileURL(PAGE).href;
@@ -28,14 +29,6 @@ export function isSettingsPage(url: string): boolean {
 		return false;
 	}
 }
-
-/** The outcomes that leave the backend starting on the staged choice, or starting on it
- * once the solves finish. */
-const KEPT_BY: ReadonlySet<SaveResult["outcome"]> = new Set([
-	"applied",
-	"waiting",
-	"stopped",
-]);
 
 /** The one Settings window. Its IPC answers only its own page. */
 export class SettingsWindow {
@@ -79,30 +72,15 @@ export class SettingsWindow {
 				}
 			}),
 		);
-		let stagedTips: boolean | undefined;
+		const stagedTips = new StagedTips(productTips);
 		ipcMain.handle(
 			"settings:stage-product-tips",
 			fromPage((on) => {
 				if (typeof on === "boolean") {
-					stagedTips = on;
-					productTips.stageForLaunch(on);
+					stagedTips.stage(on);
 				}
 			}),
 		);
-		// The restart the save runs is what gives the backend the staged choice, so a save
-		// that does not restart must leave the saved choice as it was.
-		const keepStagedTips = (result: SaveResult): SaveResult => {
-			if (stagedTips === undefined) {
-				return result;
-			}
-			if (KEPT_BY.has(result.outcome)) {
-				productTips.choose(stagedTips);
-			} else {
-				productTips.dropStagedForLaunch();
-			}
-			stagedTips = undefined;
-			return result;
-		};
 		ipcMain.handle(
 			"settings:check",
 			fromPage((changes) =>
@@ -112,24 +90,22 @@ export class SettingsWindow {
 		ipcMain.handle(
 			"settings:save",
 			fromPage(async (changes) =>
-				keepStagedTips(
-					await controller.save(changes as Partial<OwnedSettings>),
-				),
+				stagedTips.settle(controller.save(changes as Partial<OwnedSettings>)),
 			),
 		);
 		ipcMain.handle(
 			"settings:save-now",
 			fromPage(async (changes) =>
-				keepStagedTips(
-					await controller.saveNow(changes as Partial<OwnedSettings>),
+				stagedTips.settle(
+					controller.saveNow(changes as Partial<OwnedSettings>),
 				),
 			),
 		);
 		ipcMain.handle(
 			"settings:save-when-finished",
 			fromPage(async (changes) =>
-				keepStagedTips(
-					await controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+				stagedTips.settle(
+					controller.saveWhenFinished(changes as Partial<OwnedSettings>),
 				),
 			),
 		);
