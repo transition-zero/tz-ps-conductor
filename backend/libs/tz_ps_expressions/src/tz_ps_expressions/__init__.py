@@ -28,7 +28,6 @@ from tz_ps_expressions._checks import (
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._functions import list_run_level_built_ins
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
-from tz_ps_expressions._reference import read_examples, read_function_table, read_grammar
 from tz_ps_expressions._tree import (
     Call,
     Comparator,
@@ -180,9 +179,6 @@ __all__ = [
     "list_quantity_match_counts",
     "list_syntax_problems",
     "parse_constraint",
-    "read_examples",
-    "read_function_table",
-    "read_grammar",
     "parse_derived_value",
     "validate_derived_measures",
 ]

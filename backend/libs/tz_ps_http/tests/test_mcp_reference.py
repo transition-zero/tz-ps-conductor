@@ -11,7 +11,6 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp import Client, MCPError
 from mcp.types import Implementation, TextContent, TextResourceContents
-from tz_ps_expressions import read_examples, read_function_table, read_grammar
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp import server as mcp_server
@@ -353,11 +352,7 @@ def test_every_resource_the_instructions_and_a_prompt_name_is_served(ask_mcp: As
     # Arrange
     async def read(client: Client) -> tuple[str, list[str]]:
         templates = (await client.list_resource_templates()).resource_templates
-        resources = (await client.list_resources()).resources
-        return client.instructions or "", [
-            *(template.uri_template for template in templates),
-            *(str(resource.uri) for resource in resources),
-        ]
+        return client.instructions or "", [template.uri_template for template in templates]
 
     instructions, templates = ask_mcp(read)
     prompt = _render(ask_mcp, "build_network_from_csvs", {"files": "a.csv", "framework": "PyPSA"})
@@ -458,45 +453,3 @@ def test_the_build_prompt_sends_a_client_to_component_files(ask_mcp: Ask) -> Non
     assert "with a script when you can run one" in step
     assert "the user's own file as it stands" in step
     assert "send components inline" in step
-
-
-def test_the_expression_resources_are_the_grammar_its_functions_and_its_examples(
-    ask_mcp: Ask,
-) -> None:
-    # Arrange
-    async def read_grammar_resource(client: Client) -> str:
-        [content] = (await client.read_resource("conductor://expressions/grammar")).contents
-        assert isinstance(content, TextResourceContents)
-        return content.text
-
-    # Act
-    grammar = ask_mcp(read_grammar_resource)
-    functions = _read_json(ask_mcp, "conductor://expressions/functions")
-    examples = _read_json(ask_mcp, "conductor://expressions/examples")
-
-    # Assert
-    assert grammar == read_grammar()
-    assert functions == read_function_table()
-    assert examples == read_examples()
-    assert "0.3 * sum(Load.p_set) <= sum(Generator.p)" in examples["constraints"]["valid"]
-    assert examples["constraints"]["refused"][0]["message"]
-
-
-def test_the_expression_resources_are_listed_and_the_instructions_send_a_client_to_them(
-    ask_mcp: Ask,
-) -> None:
-    # Arrange
-    async def read(client: Client) -> tuple[str, set[str]]:
-        resources = (await client.list_resources()).resources
-        return client.instructions or "", {str(resource.uri) for resource in resources}
-
-    # Act
-    instructions, listed = ask_mcp(read)
-
-    # Assert
-    assert listed == {
-        "conductor://expressions/grammar",
-        "conductor://expressions/functions",
-        "conductor://expressions/examples",
-    }
-    assert "conductor://expressions/examples" in instructions

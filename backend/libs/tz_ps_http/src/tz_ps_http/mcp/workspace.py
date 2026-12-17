@@ -15,7 +15,7 @@ from mcp.server import MCPServer
 from mcp.types import InputRequiredResult, Tool
 from tz_ps_models import Framework
 
-from tz_ps_http.mcp.reference_resources import EXPRESSIONS_URI, FRAMEWORKS_URI
+from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI
 from tz_ps_http.mcp.workspace_client import SERVER_FILE, URL_VARIABLE
 
 logger = logging.getLogger(__name__)
@@ -25,7 +25,6 @@ DOCS_FOLDER_NAME = "docs"
 _URI_SCHEME = "conductor://"
 _EXTENSIONS = {"application/json": ".json", "text/plain": ".txt"}
 _FRAMEWORK_RESOURCES = ("guide", "methods", "constraint-vocabulary", "component-types")
-_EXPRESSION_RESOURCES = ("grammar", "functions", "examples")
 
 _README = """\
 # Conductor script workspace
@@ -50,8 +49,7 @@ library of Python 3.9 or later.
 ## `{docs}`
 
 The reference resources of the server, as files: for each framework its guide, solve
-methods, constraint vocabulary and component types, and the grammar, the functions and
-examples of the expression language.
+methods, constraint vocabulary and component types.
 """
 
 
@@ -174,7 +172,7 @@ def _build_type_text(schema: Mapping[str, Any]) -> str:
 
 
 def _list_reference_uris() -> list[str]:
-    uris = [f"{EXPRESSIONS_URI}/{name}" for name in _EXPRESSION_RESOURCES]
+    uris: list[str] = []
     for name in Framework.list_framework_names():
         framework = f"{FRAMEWORKS_URI}/{name}"
         uris += [f"{framework}/{resource}" for resource in _FRAMEWORK_RESOURCES]

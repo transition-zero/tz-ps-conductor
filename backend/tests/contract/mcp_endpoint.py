@@ -209,7 +209,9 @@ def test_serving_mcp_reads_its_folder_from_the_config(
         build_app(serves_mcp=True)
 
     # Assert
-    assert seen[-1] == McpSettings(import_folder=named, export_folder=root / EXPORT_FOLDER_NAME)
+    assert replace(seen[-1], workspace=None) == McpSettings(
+        import_folder=named, export_folder=root / EXPORT_FOLDER_NAME
+    )
 
     # Act
     use({"storage": {"root_path": str(root)}})
@@ -217,7 +219,7 @@ def test_serving_mcp_reads_its_folder_from_the_config(
         build_app(serves_mcp=True)
 
     # Assert
-    assert seen[-1] == McpSettings(
+    assert replace(seen[-1], workspace=None) == McpSettings(
         import_folder=root / IMPORT_FOLDER_NAME, export_folder=root / EXPORT_FOLDER_NAME
     )
 

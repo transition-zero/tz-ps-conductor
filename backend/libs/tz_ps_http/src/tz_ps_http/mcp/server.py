@@ -87,11 +87,7 @@ from tz_ps_http.mcp.input_tools import add_input_tools
 from tz_ps_http.mcp.map_tools import add_map_tools, add_map_view, build_map_view_uri
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
-from tz_ps_http.mcp.reference_resources import (
-    EXPRESSIONS_URI,
-    FRAMEWORKS_URI,
-    add_reference_resources,
-)
+from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
@@ -842,8 +838,6 @@ def _build_instructions(settings: McpSettings) -> str:
         "say what solve_network and update_constraints accept. Before you edit, import or "
         f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
         "framework: its notes hold what is true only of that framework. "
-        f"Before you write an expression for update_constraints or show_chart, read "
-        f"{EXPRESSIONS_URI}/examples, and the grammar and functions resources beside it. "
         f"{_build_workspace_note(settings)}"
         # Claude Code shows a client the first 4,096 characters of this text and no more.
         # A client with a shell reads a long series through export_series only while it

@@ -1,6 +1,6 @@
 # MCP server: a script workspace
 
-Issue #3411, and the half of #3410 that describes the expression language. Epic #3173.
+Issue #3411. Epic #3173.
 
 ## Goal and scope
 
@@ -11,8 +11,7 @@ In scope:
 
 - A folder that the server writes at each start: a Python package with one function for
   each tool, and the reference resources as files.
-- Three resources that describe the expression language.
-- Two new sentences in the server instructions, and a new place for four sentences that
+- Three new sentences in the server instructions, and a new place for four sentences that
   were there.
 
 Out of scope:
@@ -22,6 +21,8 @@ Out of scope:
   "MCP sandbox proposal" in Notion: https://app.notion.com/p/4399ab42b13580e59e23ecbf88fd8f15
 - A shorter tool list. Its measurement is below, and its proposal is "MCP tool cut
   proposal" in Notion: https://app.notion.com/p/4399ab42b13581188244f5ca070c4d58
+- The expression language. The ticket ENG-8645, "MCP: fixes for constraints", holds that
+  work (owner, 2026-12-17).
 
 ## What the measurements showed
 
@@ -30,7 +31,8 @@ Out of scope:
 - **The agent.** Claude Code 2.1.312 with no person present, on `claude-opus-5-5`. It
   loaded no user setting, no plugin and no `CLAUDE.md`. It had the MCP server and a shell.
 - **The tasks.** The 9 tasks of #3411, and 2 larger tasks: T10 reads 350,400 numbers, and
-  T11 does 5 solves in a row. T7, T8, T10 and T11 are the 4 large tasks.
+  T11 does 5 solves in a row. T7, T8, T10 and T11 are the 4 large tasks. T7 writes a
+  custom constraint, and is the one task that writes an expression.
 - **The runs.** 3 runs of each task in each arm, on 17 December 2026: 165 runs. They
   cost 24.52 USD.
 - **The grade.** A script compared each answer with a reference answer from PyPSA, or
@@ -40,7 +42,7 @@ Out of scope:
 | Arm | The server |
 |---|---|
 | N | `main` at `b9da84616`: 39 tools, no workspace. |
-| F | This change: 39 tools and the workspace. |
+| F | This change, and three resources that describe the expression language: 39 tools and the workspace. |
 | M | The workspace, a list of 13 tools, and instructions of 441 words. A measurement only. |
 | S | The workspace, a list of 2 tools (`show_chart`, `show_map`), and instructions of 406 words. A measurement only. |
 
@@ -50,50 +52,57 @@ on 16 December, and `show_map`.
 A fifth arm, E, ran this change before the `export_series` sentence moved (finding 6).
 The tables leave it out.
 
+**The expression resources of arms F, M and S are not part of this change.** They left it
+after the runs, with the sentence of the instructions that named them. So the tables
+give T7 apart from the 10 tasks that write no expression. No run measured the change
+without those resources.
+
 ### Results
 
 Each arm gave the right answer in every run. No arm wrote a version id in a reply.
 
-| Sum over the runs | N | F | M | S |
+| Sum over the runs of the 10 tasks that write no expression | N | F | M | S |
 |---|---|---|---|---|
 | The 7 small tasks: input tokens | 1,108,000 | 1,045,000 | 986,000 | 1,358,000 |
 | The 7 small tasks: model seconds | 229 | 237 | 238 | 364 |
-| The 4 large tasks: input tokens | 2,679,000 | 1,028,000 | 1,304,000 | 1,229,000 |
-| The 4 large tasks: model seconds | 351 | 239 | 322 | 261 |
-| Turns | 297 | 213 | 210 | 212 |
-| Refusals | 38 | 3 | 9 | 7 |
-| The largest context of one run, in tokens | 35,879 | 23,378 | 29,248 | 29,268 |
+| T8, T10 and T11: input tokens | 1,061,000 | 613,000 | 624,000 | 728,000 |
+| T8, T10 and T11: model seconds | 168 | 181 | 210 | 185 |
+| Turns | 218 | 184 | 175 | 186 |
+| Refusals | 4 | 3 | 9 | 6 |
+| The largest context of one run, in tokens | 28,095 | 18,632 | 18,916 | 23,610 |
 
 Model seconds count the time in the model only, so they leave out every wait on the
 server. No measure here includes the time of a solve.
 
-| Large task | Input tokens, thousands (N / F) | Turns (N / F) | Refusals in 3 runs (N / F) |
-|---|---|---|---|
-| T7 A custom constraint | 534 / 145 | 25 / 10 | 34 / 0 |
-| T8 Each page of a listing | 69 / 34 | 4 / 4 | 0 / 1 |
-| T10 The peak of 40 loads over 8,760 hours | 67 / 72 | 6 / 6 | 0 / 1 |
-| T11 Five solves in a row | 172 / 92 | 21 / 8 | 1 / 0 |
+| Large task | Input tokens, thousands (N / F) | Turns (N / F) | Model seconds (N / F) | Refusals in 3 runs (N / F) |
+|---|---|---|---|---|
+| T8 Each page of a listing | 69 / 34 | 4 / 4 | 7 / 10 | 0 / 1 |
+| T10 The peak of 40 loads over 8,760 hours | 67 / 72 | 6 / 6 | 14 / 20 | 0 / 1 |
+| T11 Five solves in a row | 172 / 92 | 21 / 8 | 33 / 28 | 1 / 0 |
+| T7 A custom constraint, with the expression resources | 534 / 145 | 25 / 10 | 62 / 19 | 34 / 0 |
 
 Each figure of this table but the refusals is the median of 3 runs.
 
 ### Findings
 
-1. **The workspace gives the gain of the large tasks with all 39 tools in place.**
-   Against arm N, arm F used 62% fewer input tokens on the large tasks, 32% fewer model
-   seconds and half the turns. The small tasks are equal: 6% fewer tokens and 3% more
-   model seconds.
+1. **The workspace cuts the input tokens and the turns of a large task, and not the time
+   in the model.** On T8, T10 and T11, arm F used 42% fewer input tokens than arm N, and
+   57 turns against 94. It used 8% more model seconds: the agent writes a script. The
+   small tasks are equal: 6% fewer tokens and 3% more model seconds.
 2. **An agent with all 39 tools uses a tool for a small task and a script for a large
    one.** In arm F, no run of a small task ran a script. Each run of T8, T10 and T11 did.
 3. **A shorter tool list gave no gain in this client, and the list of 2 tools cost
    time.** Arm S took 59% more model seconds than arm N on the small tasks: the agent
    read a docstring and wrote a script for one call. Arm M was equal to arm N on the small
    tasks. Claude Code defers the tools, so an agent does not pay for the whole list.
-4. **The examples of the expression language removed the refusals of T7.** Arm N had 34
-   refusals in 3 runs. The agent read `conductor://expressions/examples` in place of a
-   guess. This is the finding of #3410.
+4. **The gain of T7 came from the examples of the expression language, not from the
+   workspace.** Arm N had 34 refusals in 3 runs, and arm F had none: the agent read the
+   examples one time and used tools only. That gain is not part of this change. It is a
+   finding for ENG-8645 and #3410.
 5. **Claude Code gives a model the first 4,096 characters of the server instructions.**
-   An agent that quoted the end of the text it saw stopped at character 4,096. The text
-   is 8,492 characters on `main` and 9,104 with this change.
+   An agent that quoted the end of the text it saw stopped at character 4,096. With the
+   folders of the test, the text is 8,474 characters on `main` and 8,921 with this
+   change.
 6. **A sentence past the 4,096 characters changes nothing in Claude Code.** With the
    `export_series` sentence past that point, arm E read T10 through 122 to 252 calls of
    `read_input_series` in a script. With the sentence before it, arms N and F made one
@@ -109,6 +118,7 @@ Each figure of this table but the refusals is the median of 3 runs.
 - No person checked the reference answers.
 - No view was drawn, so T9 graded the numbers only.
 - Arms M and S ran on a branch that is not part of this change.
+- Arms F, M and S held the expression resources, which this change does not hold.
 
 ## Decisions
 
@@ -120,7 +130,7 @@ Each figure of this table but the refusals is the median of 3 runs.
 - The write runs on a thread that the server does not wait for. The first read of a
   framework's solve methods takes 1.7 seconds.
 - A write that fails logs a warning. The tools work without the folder.
-- The folder holds 73 files and 824 KB for one framework.
+- The folder holds 62 files and 331 KB for one framework.
 
 ### The package
 
@@ -145,26 +155,17 @@ Each figure of this table but the refusals is the median of 3 runs.
   types, as the resources give them. A JSON file is indented, so `grep` answers a part.
 - The standard types of a component type are not files. They stay resources.
 
-### The expression language
-
-- `conductor://expressions/grammar`, `.../functions` and `.../examples` are resources and
-  files (owner, 2026-12-17).
-- The examples are the cases of `contracts/grammar/cases.json`: each valid text, and each
-  refused text with its message.
-- `generate_grammar.py` copies the grammar and the cases into `tz_ps_expressions`, and
-  `make grammar-check` fails when a copy is old.
-
 ### The instructions
 
-- A sentence names the expression resources, and three sentences name the workspace.
-  They are 612 characters with the paths of the test.
-- Claude Code shows 4,096 characters, so the new sentences move 612 characters out of an
+- Three sentences name the workspace. They are 447 characters with the folders of the
+  test.
+- Claude Code shows 4,096 characters, so the new sentences move 447 characters out of an
   agent's view.
 - These sentences stay in view, with no change to their words: the `export_series`
   sentence, the rule for a version's name, the rule that no reply holds a version id, and
   the rule to tell the user before a discard (owner, 2026-12-17).
-- These sentences leave the view: the list of the tools that edit, and the sentence on
-  `expected_version_id`. The tool descriptions and a refusal say both.
+- The 4,096 characters now end inside the list of the tools that edit, and the sentence
+  on `expected_version_id` is past them. The tool descriptions and a refusal say both.
 - A test holds the sentences in the first 4,096 characters.
 
 ### The tool list
@@ -176,7 +177,7 @@ The 39 tools stay (owner, 2026-12-17: keep the full list if a shorter one costs 
 The package calls the tools, so each behaviour that the server gives is the same for a
 script: the refusals, the warnings, `dual_detail`, the version guard and the limits. The
 behaviours that only the instructions give are the three rules above. The measurement
-found no version id in a reply in 165 runs.
+found no version id in a reply in 165 runs. Arm F ran with those rules in their new place.
 
 ## Tests
 
@@ -185,14 +186,10 @@ found no version id in a reply in 165 runs.
   a real port through the package; the docs equal the resources; the order in which the
   package finds the server; the notes; a failed write only warns; the first 4,096
   characters of the instructions.
-- `libs/tz_ps_http/tests/test_mcp_reference.py`: the three expression resources, and each
-  resource that the instructions name is served.
-- `libs/tz_ps_expressions/tests/test_reference.py`: each valid example parses, and each
-  refused example gives its message.
 
 ## What this part leaves to a later part
 
-1. **The instructions past 4,096 characters.** 55% of the text does not reach a model in
+1. **The instructions past 4,096 characters.** 54% of the text does not reach a model in
    Claude Code: the solve and results guidance, the chart and map rules and the import
    warnings. The instructions of arms M and S fit in 2,768 characters.
 2. **A shorter tool list.** It needs a client that can run a script, so it cannot be the
@@ -204,6 +201,12 @@ found no version id in a reply in 165 runs.
    container reads it only when that root is a mounted folder.
 6. **A hosted Conductor.** The folder and the loopback URL do not move to a host. The
    Notion proposal says what does.
+7. **The expression language, for ENG-8645.** Two facts from this work:
+   - `contracts/grammar/cases.json` as an examples resource took T7 from 34 refusals to
+     none.
+   - That file holds 36 words of PyPSA and Calliope, such as `p_nom` and `TechNode`. So
+     `tests/test_framework_leaks.py` fails a copy of it in `tz_ps_expressions`, which is
+     a shared package.
 
 ## Sources
 

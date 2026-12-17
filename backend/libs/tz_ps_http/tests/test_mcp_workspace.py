@@ -21,7 +21,6 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp import Client
 from mcp.types import TextResourceContents, Tool
-from tz_ps_expressions import read_grammar
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server, build_mcp_settings
 from tz_ps_http.mcp.workspace import Workspace, write_workspace, write_workspace_or_warn
@@ -119,8 +118,6 @@ def test_the_docs_hold_each_reference_resource_as_the_server_serves_it(
         "conductor://frameworks/PyPSA/constraint-vocabulary",
         "conductor://frameworks/PyPSA/component-types",
         "conductor://frameworks/PyPSA/component-types/generators",
-        "conductor://expressions/functions",
-        "conductor://expressions/examples",
     ]
 
     async def read() -> list[Any]:
@@ -144,7 +141,6 @@ def test_the_docs_hold_each_reference_resource_as_the_server_serves_it(
 
     # Assert
     assert files == anyio.run(read)
-    assert (written.folder / "docs/expressions/grammar.txt").read_text("utf-8") == read_grammar()
 
 
 def test_the_docs_hold_every_component_type_of_every_framework(written: Workspace) -> None:
@@ -420,7 +416,6 @@ def test_claude_code_shows_the_workspace_and_the_rules_that_no_code_enforces(
 
     # Assert
     assert f"{root / 'mcp-workspace'} holds a Python package, conductor" in shown
-    assert "conductor://expressions/examples" in shown
     assert f"export_series writes one attribute's series as a CSV into {root}" in shown
     assert "Never write a version_id in a reply to the user" in shown
     assert "Name a version to the user by its version_number and title" in shown
