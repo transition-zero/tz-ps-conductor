@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from pydantic import BaseModel
+from tz_ps_expressions import read_examples, read_function_table, read_grammar
 from tz_ps_models import ComponentType, Framework, UnknownComponentTypeError, UnknownFrameworkError
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
@@ -19,6 +21,7 @@ from tz_ps_http.framework_bodies import (
 )
 
 FRAMEWORKS_URI = "conductor://frameworks"
+EXPRESSIONS_URI = "conductor://expressions"
 _JSON = "application/json"
 
 
@@ -112,6 +115,45 @@ def add_reference_resources(server: MCPServer) -> None:
     )
     def get_guide(framework: str) -> str:
         return _serialize(_get_framework(framework).guide)
+
+    @server.resource(
+        f"{EXPRESSIONS_URI}/grammar",
+        name="expression_grammar",
+        title="Expression grammar",
+        description=(
+            "The grammar of the expressions update_constraints and show_chart take, as "
+            "ANTLR rules: the operators, a reference, a filter and a call."
+        ),
+        mime_type="text/plain",
+    )
+    def get_expression_grammar() -> str:
+        return read_grammar()
+
+    @server.resource(
+        f"{EXPRESSIONS_URI}/functions",
+        name="expression_functions",
+        title="Expression functions",
+        description=(
+            "Each function of the expression language: its arguments, what it answers, and "
+            "whether a constraint may hold it."
+        ),
+        mime_type=_JSON,
+    )
+    def get_expression_functions() -> str:
+        return json.dumps(read_function_table())
+
+    @server.resource(
+        f"{EXPRESSIONS_URI}/examples",
+        name="expression_examples",
+        title="Expression examples",
+        description=(
+            "Expressions the language accepts and ones it refuses, each refused one with "
+            "the reason, for a constraint and for the derived value show_chart takes."
+        ),
+        mime_type=_JSON,
+    )
+    def get_expression_examples() -> str:
+        return json.dumps(read_examples())
 
 
 def _get_framework(name: str) -> Framework:

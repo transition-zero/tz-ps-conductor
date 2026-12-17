@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
+WORKSPACE_FOLDER_NAME = "mcp-workspace"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
 
 

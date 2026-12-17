@@ -88,7 +88,11 @@ from tz_ps_http.mcp.input_tools import add_input_tools
 from tz_ps_http.mcp.map_tools import add_map_tools, add_map_view, build_map_view_uri
 from tz_ps_http.mcp.paths import validate_path_in_folder
 from tz_ps_http.mcp.prompts import add_prompts
-from tz_ps_http.mcp.reference_resources import FRAMEWORKS_URI, add_reference_resources
+from tz_ps_http.mcp.reference_resources import (
+    EXPRESSIONS_URI,
+    FRAMEWORKS_URI,
+    add_reference_resources,
+)
 from tz_ps_http.mcp.result_tools import add_result_tools
 from tz_ps_http.mcp.run_tools import add_run_tools
 from tz_ps_http.mcp.time_axis import TimeCsv, TimeSpan, read_timesteps
@@ -118,6 +122,7 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.mcp.workspace import DOCS_FOLDER_NAME, PACKAGE_NAME, Workspace
 from tz_ps_http.schemas import MAX_PAGE_LIMIT, VersionTitle
 
 SERVER_NAME = "TZ Power System Conductor"
@@ -146,7 +151,8 @@ class McpSettings:
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
     ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
     show_map binds; None is no view. ``allows_deletes`` is ``mcp.allow_deletes``:
-    delete_network is a tool only while it is true."""
+    delete_network is a tool only while it is true. ``workspace`` is where the server
+    writes the package and the reference files a client's script uses; None writes none."""
 
     import_folder: Path
     export_folder: Path
@@ -154,6 +160,7 @@ class McpSettings:
     chart_view: str | None = None
     map_view: str | None = None
     allows_deletes: bool = False
+    workspace: Workspace | None = None
 
 
 class ListedNetwork(NamedVersion):
@@ -822,6 +829,9 @@ def _build_instructions(settings: McpSettings) -> str:
         "say what solve_network and update_constraints accept. Before you edit, import or "
         f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
         "framework: its notes hold what is true only of that framework. "
+        f"Before you write an expression for update_constraints or show_chart, read "
+        f"{EXPRESSIONS_URI}/examples, and the grammar and functions resources beside it. "
+        f"{_build_workspace_note(settings)}"
         "A listing answers one page: pass its next_offset back as offset until it is null. "
         "When you show a listing to the user, name at most ten rows, say how many there "
         "are from total, and offer the rest. Name every row when the user asks for all, "
@@ -920,6 +930,19 @@ def _build_instructions(settings: McpSettings) -> str:
         f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
         "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
+    )
+
+
+def _build_workspace_note(settings: McpSettings) -> str:
+    if settings.workspace is None:
+        return ""
+    return (
+        f"When you can run a script, {settings.workspace.folder} holds a Python package, "
+        f"{PACKAGE_NAME}, with a function for each tool here that takes the same arguments "
+        "and answers the tool's answer as a dict; put that folder on PYTHONPATH. Use a "
+        "script for a loop of calls, for every page of a long listing and for many "
+        "numbers, so that they do not pass through you. Its "
+        f"{DOCS_FOLDER_NAME} folder holds the reference resources as files. "
     )
 
 

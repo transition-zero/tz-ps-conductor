@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
+import anyio
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import BaseRoute
@@ -11,6 +12,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from tz_ps_http.cross_site import LOOPBACK_NAMES
 from tz_ps_http.mcp.server import McpSettings, build_mcp_server
+from tz_ps_http.mcp.workspace import Workspace, write_workspace_or_warn
 
 MCP_PATH = "/api/mcp"
 # A web page the browser serves from any other origin is refused with 403, and a Host
@@ -32,12 +34,17 @@ class McpApp:
 
     server: MCPServer
     routes: list[BaseRoute]
+    workspace: Workspace | None = None
 
     @asynccontextmanager
     async def run(self) -> AsyncIterator[None]:
         """The host app's lifespan enters this; a route on its router has no lifespan
         of its own."""
-        async with self.server.session_manager.run():
+        async with self.server.session_manager.run(), anyio.create_task_group() as tasks:
+            if self.workspace is not None:
+                tasks.start_soon(
+                    anyio.to_thread.run_sync, write_workspace_or_warn, self.server, self.workspace
+                )
             yield
 
 
@@ -51,7 +58,7 @@ def build_mcp_app(settings: McpSettings) -> McpApp:
         stateless_http=True,
         transport_security=_TRANSPORT_SECURITY,
     )
-    return McpApp(server=server, routes=list(starlette_app.routes))
+    return McpApp(server=server, routes=list(starlette_app.routes), workspace=settings.workspace)
 
 
 class McpEncodingMiddleware:
