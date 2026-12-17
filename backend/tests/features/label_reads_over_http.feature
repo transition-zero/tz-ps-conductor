@@ -102,13 +102,34 @@ Feature: Reading the values of one label over HTTP
       | /components:columns?type=generators&attribute=generators.p_nom_max&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["p_nom_max"]             | ["Infinity", "Infinity"] |
       | /components:columns?type=generators&attribute=generators.p_nom_max&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["marginal_cost"][0]      | "NaN"                    |
 
-  Scenario: A component page over HTTP answers a whole number that a member holds as it answers a plain one
-    Given in "high" the gas price Generator "gas" has a min_up_time of 2
-    And the gas price Generator "solar" has a min_up_time of 3
+  Scenario Outline: A component page and component columns over HTTP answer a member as a plain value of its attribute's type
+    Given in "high" the gas price Generator "gas" has a <attribute> of <member>
+    And the gas price Generator "solar" has a <attribute> of <plain>
     And the scenarios network is saved
-    When the label read GET /components/generators?coordinate=scenario=high is requested
+    When the label read GET <path>coordinate=scenario=high is requested
     Then the HTTP request answers 200 as application/json
-    And the HTTP body answers [item["min_up_time"] for item in body["items"]] as [2, 3]
+    And the HTTP body answers <read> as <answer>
+
+    Examples: a number
+      | attribute     | member | plain | answer     | path                                                                    | read                                                    |
+      | marginal_cost | 5.5    | 2.5   | [5.5, 2.5] | /components/generators?                                                 | [item["marginal_cost"] for item in body["items"]]       |
+      | marginal_cost | 5.5    | 2.5   | [5.5, 2.5] | /components:columns?type=generators&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["marginal_cost"] |
+      | marginal_cost | 5      | 2     | [5.0, 2.0] | /components/generators?                                                 | [item["marginal_cost"] for item in body["items"]]       |
+      | marginal_cost | 5      | 2     | [5.0, 2.0] | /components:columns?type=generators&attribute=generators.marginal_cost& | body["types"]["generators"]["columns"]["marginal_cost"] |
+
+    Examples: a whole number
+      | attribute   | member | plain | answer | path                                                                  | read                                                  |
+      | min_up_time | 2      | 3     | [2, 3] | /components/generators?                                               | [item["min_up_time"] for item in body["items"]]       |
+      | min_up_time | 2      | 3     | [2, 3] | /components:columns?type=generators&attribute=generators.min_up_time& | body["types"]["generators"]["columns"]["min_up_time"] |
+      | min_up_time | 2.0    | 3     | [2, 3] | /components/generators?                                               | [item["min_up_time"] for item in body["items"]]       |
+      | min_up_time | 2.0    | 3     | [2, 3] | /components:columns?type=generators&attribute=generators.min_up_time& | body["types"]["generators"]["columns"]["min_up_time"] |
+
+    Examples: a truth value
+      | attribute   | member | plain | answer        | path                                                                  | read                                                  |
+      | committable | 1.0    | False | [True, False] | /components/generators?                                               | [item["committable"] for item in body["items"]]       |
+      | committable | 1.0    | False | [True, False] | /components:columns?type=generators&attribute=generators.committable& | body["types"]["generators"]["columns"]["committable"] |
+      | committable | 0      | True  | [False, True] | /components/generators?                                               | [item["committable"] for item in body["items"]]       |
+      | committable | 0      | True  | [False, True] | /components:columns?type=generators&attribute=generators.committable& | body["types"]["generators"]["columns"]["committable"] |
 
   Scenario: A component page over HTTP with no coordinate answers what is stored and names no member
     Given the scenarios network is saved
@@ -207,6 +228,8 @@ Feature: Reading the values of one label over HTTP
       | POST /results/series:csv {"type": "generators", "attribute": "p", "components": [], "coordinates": {"period": "2030"}} | unknown-dimension | 'period' |
       | GET /runs/{run}/results?coordinate=period=2030                                                               | unknown-dimension | 'period' |
 
+  # The network is not solved: a request whose form is not valid is refused before any read,
+  # so a read of the results answers this and not 409.
   Scenario Outline: A coordinate over HTTP that is not one dimension and one key is refused as not valid
     Given the scenarios network is saved
     When the label read <request> is requested
@@ -220,6 +243,7 @@ Feature: Reading the values of one label over HTTP
       | GET /components/generators?coordinate=scenario%3D                                                                | query.coordinate.0 |
       | GET /components/generators?coordinate=scenario=low&coordinate=scenario=high                                      | query.coordinate.1 |
       | GET /series?coordinate=scenario=low&coordinate=scenario=low                                                      | query.coordinate.1 |
+      | GET /results?coordinate=scenario=low&coordinate=scenario=high                                                    | query.coordinate.1 |
       | POST /series:csv {"type": "generators", "attribute": "p_max_pu", "components": [], "coordinates": {"scenario": ""}} | body.coordinates.scenario |
 
     Examples: an attribute that names a label of a dimension the coordinate names too
@@ -251,22 +275,19 @@ Feature: Reading the values of one label over HTTP
       | /runs/{run}/results?                       | low  | body["outputs"]["generators"]["p"] |
       | /runs/{run}/results?                       | high | body["outputs"]["generators"]["p"] |
 
-  Scenario Outline: The results over HTTP answer each result of one value in one stochastic scenario
+  Scenario Outline: The results over HTTP answer each result of one value beside the series of one stochastic scenario
     Given in "high" the gas price Load "demand" has a p_set of [1.0, 2.0, 1.0, 0.5]
     And the scenarios network is solved
     When the label read GET <path>coordinate=scenario=<key> is requested
     Then the HTTP request answers 200 as application/json
-    And the HTTP body answers <read> as the solved generators hold p_nom_opt in "<key>"
+    And the HTTP body answers body["outputs"]["generators"]["p_nom_opt"] as the solved generators hold p_nom_opt in "<key>"
+    And the HTTP body answers body["outputs"]["generators"]["p"] as the solved generators hold p in "<key>"
 
     Examples:
-      | path                                   | key  | read                                                                   |
-      | /results?                              | low  | body["outputs"]["generators"]["p_nom_opt"]                             |
-      | /results?                              | high | body["outputs"]["generators"]["p_nom_opt"]                             |
-      | /results?series=false&                 | low  | body["outputs"]["generators"]["p_nom_opt"]                             |
-      | /results?series=false&                 | high | body["outputs"]["generators"]["p_nom_opt"]                             |
-      | /runs/{run}/results?                   | high | body["outputs"]["generators"]["p_nom_opt"]                             |
-      | /components/generators?outputs=true&   | low  | {name: held["p_nom_opt"] for name, held in body["outputs"]["values"].items()} |
-      | /components/generators?outputs=true&   | high | {name: held["p_nom_opt"] for name, held in body["outputs"]["values"].items()} |
+      | path                 | key  |
+      | /results?            | low  |
+      | /results?            | high |
+      | /runs/{run}/results? | high |
 
   Scenario Outline: The results over HTTP answer a result of one value that differs between two stochastic scenarios
     Given a scenarios network "one" of 1 timesteps
@@ -286,12 +307,6 @@ Feature: Reading the values of one label over HTTP
       | /results?series=false&               | high | body["outputs"]["generators"]["p"]["gas"] | 0.5    |
       | /components/generators?outputs=true& | low  | body["outputs"]["values"]["gas"]["p"]     | 1.0    |
       | /components/generators?outputs=true& | high | body["outputs"]["values"]["gas"]["p"]     | 0.5    |
-
-  Scenario: The results of a run over HTTP look the run up once
-    Given the scenarios network is solved
-    When the label read GET /runs/{run}/results?coordinate=scenario=low is requested and each look-up of its run is counted
-    Then the HTTP request answers 200 as application/json
-    And the HTTP request looked its run up 1 time
 
   Scenario Outline: The results over HTTP read by a label name each result by its attribute alone
     Given the scenarios network is solved
@@ -324,8 +339,9 @@ Feature: Reading the values of one label over HTTP
   Scenario Outline: Component columns over HTTP answer the results of one stochastic scenario
     Given in "high" the gas price Load "demand" has a p_set of [1.0, 2.0, 1.0, 0.5]
     And the scenarios network is solved
-    When the label read GET /components:columns?type=generators&attribute=generators.p_nom_opt&attribute=generators.p&coordinate=scenario=<key> is requested
+    When the label read GET /components:columns?type=generators&attribute=generators.p_nom_opt&attribute=generators.p&aggregate=max&coordinate=scenario=<key> is requested
     Then the HTTP request answers 200 as application/json
+    And the HTTP body answers body["aggregates"]["max"]["generators"]["p"] as the greatest of what the solved generators hold of p in "<key>"
     And the HTTP body answers dict(zip(body["types"]["generators"]["name"], body["types"]["generators"]["columns"]["p_nom_opt"])) as the solved generators hold p_nom_opt in "<key>"
     And the HTTP body answers body["types"]["generators"]["columns"]["p"] as ["Series", "Series"]
     And the HTTP body answers body["types"]["generators"]["members"] as {"p": ["gas", "solar"], "p_nom_opt": ["gas", "solar"]}

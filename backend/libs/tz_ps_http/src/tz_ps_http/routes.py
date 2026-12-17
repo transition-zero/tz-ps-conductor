@@ -78,7 +78,6 @@ from tz_ps_models import (
     JobStatus,
     LocatedMessage,
     Measure,
-    NetworkDimension,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -1828,15 +1827,17 @@ def _find_unchanged_series_response(
     return _build_not_modified(etag, cache_control)
 
 
-def _validate_every_result_labels(read: NetworkSeriesRead, coordinates: Mapping[str, str]) -> None:
-    """Raises what ``validate_result_labels`` raises for ``read``, which names no
-    attribute and so answers each result as stored. A read refused here never starts its
-    body, so nothing else discards what it staged."""
-    try:
-        validate_result_labels(coordinates, read.record.dimensions)
-    except ValueError:
-        read.discard()
-        raise
+def _read_record_of_every_result(
+    holder: Project, name: str, version: VersionId | None, coordinates: Mapping[str, str]
+) -> NetworkRecord:
+    """The record of the version a read of every output series answers, read before the
+    series so that a read the labels refuse stages none of them. Raises what
+    ``validate_result_labels`` raises. A version that holds no result is not checked: the
+    read says that it is not solved."""
+    record = holder.get_network_record(name, version_id=version)
+    if record.version.status is NetworkStatus.SUCCEEDED:
+        validate_result_labels(coordinates, record.dimensions)
+    return record
 
 
 def _build_series_json_response(
@@ -3727,7 +3728,11 @@ def list_components(
     etag = _build_component_page_etag(record, outputs, selection, coordinate)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    page = holder.get_network_no_series(name, version_id=version, components=selection)
+    # The version whose labels were checked: with no version named, a write between the
+    # two reads would otherwise answer a later version, whose labels nothing checked.
+    page = holder.get_network_no_series(
+        name, version_id=record.version.version_id, components=selection
+    )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
     bodies, members = list(page.bodies), None
@@ -3914,17 +3919,19 @@ def get_network_output_series(
         _OUTPUT_SERIES, component_type, attribute, component, offset, limit, coordinate
     )
     cache_control = _build_cache_control(holder, version)
-    unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version),
-        wanted,
-        if_none_match,
-        cache_control,
+    read_record: Callable[[], NetworkRecord] = partial(
+        holder.get_network_record, name, version_id=version
     )
+    read_version = version
+    if not attribute:
+        record = _read_record_of_every_result(holder, name, version, coordinate)
+        read_record, read_version = lambda: record, record.version.version_id
+    unchanged = _find_unchanged_series_response(read_record, wanted, if_none_match, cache_control)
     if unchanged is not None:
         return unchanged
     read = holder.read_output_series(
         name,
-        version_id=version,
+        version_id=read_version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
@@ -3933,8 +3940,6 @@ def get_network_output_series(
         staging_id=get_correlation_id(request),
         coordinates=coordinate,
     )
-    if not attribute:
-        _validate_every_result_labels(read, coordinate)
     return _build_series_json_response(
         read,
         read.iterate_json(),
@@ -5324,7 +5329,6 @@ class _AuthoredNetwork(NamedTuple):
     framework_name: str
     """As the network spells it."""
     framework: Framework
-    dimensions: tuple[NetworkDimension, ...]
 
 
 def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
@@ -5334,9 +5338,7 @@ def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     name = record.framework_name
-    return _AuthoredNetwork(
-        key, version, name, get_framework_or_fallback(name), tuple(record.dimensions)
-    )
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
 
 
 def _read_run_measures(

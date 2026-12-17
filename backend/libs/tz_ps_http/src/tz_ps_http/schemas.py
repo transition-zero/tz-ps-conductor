@@ -808,7 +808,6 @@ class ComponentPage(BaseModel):
     members: Annotated[
         dict[str, list[str]] | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
     ] = None
-    """Absent where the request named no coordinate."""
 
 
 ColumnValues = list[bool | int | float | str | None]
@@ -829,7 +828,6 @@ class ComponentTypeColumns(BaseModel):
     members: Annotated[
         dict[str, list[str]] | SkipJsonSchema[None], Field(exclude_if=lambda held: held is None)
     ] = None
-    """Absent where the request named no coordinate."""
 
 
 class ComponentColumns(BaseModel):
