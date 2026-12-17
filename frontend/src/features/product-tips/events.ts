@@ -38,6 +38,12 @@ const NETWORK_SIZES = ["under_1k", "1k_10k", "over_10k"] as const;
 const RUN_DURATIONS = ["under_1m", "1m_10m", "10m_1h", "over_1h"] as const;
 const SETTING_PLACES = ["welcome", "settings"] as const;
 const WELCOME_STEPS = ["solver", "data_folder", "ai_agents"] as const;
+const NEWSLETTER_FAILURES = [
+	"invalid_email",
+	"http_error",
+	"network",
+	"timeout",
+] as const;
 const START_STAGES = ["backend_exit", "backend_timeout", "other"] as const;
 const GRIDS = [
 	"projects",
@@ -329,6 +335,11 @@ export interface UsageEvents {
 		what: OneOf<typeof MCP_COPIES>;
 		where: OneOf<typeof SETTING_PLACES>;
 	};
+	newsletter_subscribed: undefined;
+	newsletter_subscribe_failed: {
+		reason: OneOf<typeof NEWSLETTER_FAILURES>;
+		status?: number;
+	};
 	usage_data_turned_off: { where: OneOf<typeof SETTING_PLACES> };
 	usage_data_turned_on: undefined;
 	error_shown: { type: Token };
@@ -583,6 +594,11 @@ export const PROPERTIES: {
 	gurobi_licence_added: { outcome: GUROBI_OUTCOMES, where: SETTING_PLACES },
 	ai_agents_toggled: { on: YES_NO, where: SETTING_PLACES },
 	mcp_setup_copied: { what: MCP_COPIES, where: SETTING_PLACES },
+	newsletter_subscribed: {},
+	newsletter_subscribe_failed: {
+		reason: NEWSLETTER_FAILURES,
+		status: optional("number"),
+	},
 	usage_data_turned_off: { where: SETTING_PLACES },
 	usage_data_turned_on: {},
 	error_shown: { type: "token" },

@@ -18,6 +18,12 @@ inputs:
       The Userpilot app token, stamped into a release, release candidate or beta build so
       its product tips can load. A nightly build gets none.
     required: false
+  newsletter_portal_id:
+    description: The HubSpot portal of the newsletter form, stamped into a release build so its welcome offers the newsletter
+    required: false
+  newsletter_form_id:
+    description: The HubSpot newsletter form, stamped into a release build with newsletter_portal_id
+    required: false
   csc_link:
     description: The base64 of the Developer ID Application .p12 that signs the macOS app
     required: false
@@ -159,6 +165,8 @@ runs:
         CSC_FOR_PULL_REQUEST: "true"
         SIGN: ${{ inputs.sign }}
         USER_PILOT_TOKEN: ${{ inputs.user_pilot_token }}
+        NEWSLETTER_PORTAL_ID: ${{ inputs.newsletter_portal_id }}
+        NEWSLETTER_FORM_ID: ${{ inputs.newsletter_form_id }}
         CSC_LINK: ${{ inputs.sign == 'true' && inputs.csc_link || '' }}
         CSC_KEY_PASSWORD: ${{ inputs.sign == 'true' && inputs.csc_key_password || '' }}
         APPLE_ID: ${{ inputs.sign == 'true' && inputs.apple_id || '' }}
@@ -205,6 +213,8 @@ runs:
         fi
         pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
+          ${NEWSLETTER_PORTAL_ID:+-c.extraMetadata.newsletterPortalId="$NEWSLETTER_PORTAL_ID"} \
+          ${NEWSLETTER_FORM_ID:+-c.extraMetadata.newsletterFormId="$NEWSLETTER_FORM_ID"} \
           "${signing[@]}"
 
     # The payload's own Python lists what it has installed, which is not what uv.lock

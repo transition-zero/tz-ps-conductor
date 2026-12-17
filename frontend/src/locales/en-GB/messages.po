@@ -2225,6 +2225,10 @@ msgstr "+{shownFolded}"
 msgid "<0>{keeps}</0> of {of} {typeNoun}"
 msgstr "<0>{keeps}</0> of {of} {typeNoun}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "<0>Subscribed</0> as {subscribed}"
+msgstr "<0>Subscribed</0> as {subscribed}"
+
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
 msgstr "⌃Space or ⌥Space lists the names you can use."
@@ -3067,6 +3071,10 @@ msgstr "buses"
 #: src/features/networks/utils.ts
 msgid "Buses"
 msgstr "Buses"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "By subscribing, you agree to receive emails from TransitionZero, including our newsletter, product updates and tips. You can unsubscribe at any time. Read our <0>privacy policy</0>."
+msgstr "By subscribing, you agree to receive emails from TransitionZero, including our newsletter, product updates and tips. You can unsubscribe at any time. Read our <0>privacy policy</0>."
 
 #: src/features/visualisation/utils.ts
 msgid "Calculated"
@@ -4128,6 +4136,10 @@ msgstr "Couldn't rename {from}."
 msgid "Couldn't solve {name}"
 msgstr "Couldn't solve {name}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Couldn't subscribe. Check your connection and try again."
+msgstr "Couldn't subscribe. Check your connection and try again."
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Couldn't work out the value."
 msgstr "Couldn't work out the value."
@@ -4895,6 +4907,10 @@ msgstr "Edits this browser had not stored were not handed over."
 msgid "Electrical"
 msgstr "Electrical"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Email address"
+msgstr "Email address"
+
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Emissions"
@@ -4999,6 +5015,10 @@ msgstr "Enter a whole number of years of at least 1."
 msgid "Enter a whole number."
 msgstr "Enter a whole number."
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Enter an email address, like name@example.com"
+msgstr "Enter an email address, like name@example.com"
+
 #: src/features/constraints/constraint-result-figure.tsx
 msgid "Enter shows its cells"
 msgstr "Enter shows its cells"
@@ -5014,6 +5034,10 @@ msgstr "Enter the start."
 #: src/features/components/utils.ts
 msgid "Enter true or false."
 msgstr "Enter true or false."
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Enter your email"
+msgstr "Enter your email"
 
 #: src/components/data-grid/locale-text.ts
 #: src/features/visualisation/chart-filters.tsx
@@ -5609,6 +5633,10 @@ msgstr "Heading 3"
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Headings, lists, tables and links"
 msgstr "Headings, lists, tables and links"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Hear about new releases, features and energy modelling work from TransitionZero. This step is optional."
+msgstr "Hear about new releases, features and energy modelling work from TransitionZero. This step is optional."
 
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Help us improve Conductor, and see the occasional tip or survey."
@@ -8849,6 +8877,7 @@ msgid "Single value for {display}"
 msgstr "Single value for {display}"
 
 #: src/features/components/import-dialog.tsx
+#: src/features/welcome/welcome-dialog.tsx
 msgid "Skip"
 msgstr "Skip"
 
@@ -9136,6 +9165,10 @@ msgstr "Statistics"
 msgid "Status"
 msgstr "Status"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Stay in touch"
+msgstr "Stay in touch"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Step"
 msgstr "Step"
@@ -9270,6 +9303,10 @@ msgstr "Strikethrough"
 #: src/features/solve/run-timeline.tsx
 msgid "Submitted"
 msgstr "Submitted"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Subscribe"
+msgstr "Subscribe"
 
 #: src/features/networks/use-network-status-labels.ts
 #: src/features/runs/use-run-status-labels.ts
@@ -10648,6 +10685,10 @@ msgstr "Updated"
 msgid "Updated {updated}"
 msgstr "Updated {updated}"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Updates"
+msgstr "Updates"
+
 #: src/features/statistics/custom-statistic-panel.tsx
 msgid "Updates as you type"
 msgstr "Updates as you type"
@@ -11151,6 +11192,10 @@ msgstr "yes / no"
 #: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
 msgstr "You can close this. The import carries on and you will be told when it is done."
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "You can unsubscribe from any of our emails at any time."
+msgstr "You can unsubscribe from any of our emails at any time."
 
 #: src/features/networks/network-file-drop.tsx
 msgid "You choose the project next"

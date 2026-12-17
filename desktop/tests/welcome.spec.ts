@@ -17,7 +17,7 @@ import { ProductTips } from "../src/product-tips.ts";
 import type { GurobiOptions } from "../src/settings-window/controller.ts";
 import { SettingsController } from "../src/settings-window/controller.ts";
 import type { TrialStart } from "../src/supervisor.ts";
-import { Welcome } from "../src/welcome.ts";
+import { readNewsletterForm, Welcome } from "../src/welcome.ts";
 
 const PIN: WheelPin = {
 	version: "14.0.0",
@@ -70,6 +70,7 @@ function setUp({
 	chooseFolder,
 	answer,
 	token,
+	newsletter,
 	config = {},
 	env = {},
 	offered = false,
@@ -96,6 +97,7 @@ function setUp({
 	chooseFolder?: () => Promise<string | undefined>;
 	answer?: () => Promise<number>;
 	token?: string;
+	newsletter?: { portalId: string; formId: string };
 } = {}) {
 	writeFileSync(path.join(home, ".keep"), "");
 	mkdirSync(path.dirname(configFile()), { recursive: true });
@@ -155,6 +157,7 @@ function setUp({
 		controller,
 		preferences,
 		productTips: new ProductTips(token, preferences, () => {}),
+		newsletter,
 		home,
 		ask: async (options) => {
 			asked.push(options);
@@ -234,6 +237,44 @@ test("shows the saved settings, with nothing staged", async () => {
 		mcpUrl: "http://127.0.0.1:8123/api/mcp",
 		changes: [],
 	});
+});
+
+test("passes the build's newsletter form to the page", async () => {
+	// Arrange
+	const form = { portalId: "123", formId: "abc-def" };
+	const { call } = setUp({ newsletter: form });
+
+	// Act
+	const view = await call("view");
+
+	// Assert
+	expect(view).toMatchObject({ newsletter: form });
+});
+
+test("reads the newsletter form only when the build stamped both IDs", () => {
+	// Arrange
+	const read = (body: object) => {
+		writeFileSync(path.join(scratch, "package.json"), JSON.stringify(body));
+		return readNewsletterForm(scratch);
+	};
+
+	// Act
+	const results = [
+		read({ newsletterPortalId: "123", newsletterFormId: "abc" }),
+		read({ newsletterPortalId: 123, newsletterFormId: "abc" }),
+		read({ newsletterPortalId: "123" }),
+		read({ newsletterPortalId: "", newsletterFormId: "abc" }),
+		readNewsletterForm(path.join(scratch, "missing")),
+	];
+
+	// Assert
+	expect(results).toEqual([
+		{ portalId: "123", formId: "abc" },
+		{ portalId: "123", formId: "abc" },
+		undefined,
+		undefined,
+		undefined,
+	]);
 });
 
 test("stages a chosen folder until the default is chosen again, and keeps it when the picker is cancelled", async () => {

@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -935,4 +936,211 @@ test("copying the address or the prompt sends which was copied", async () => {
 			["mcp_setup_copied", { what: "prompt", where: "welcome" }],
 		]),
 	);
+});
+
+const NEWSLETTER = { portalId: "123", formId: "abc" };
+const SUBMIT_URL =
+	"https://api.hsforms.com/submissions/v3/integration/submit/123/abc";
+
+async function subscribeAs(email: string) {
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await screen.findByRole("heading", { name: "Stay in touch" });
+	await user.type(screen.getByLabelText("Email address"), `${email}{Enter}`);
+	return user;
+}
+
+test("with no newsletter form, shows no Updates step", async () => {
+	// Arrange
+	inDesktopApp();
+
+	// Act
+	const { dialog } = await openWelcome();
+
+	// Assert
+	expect(within(dialog).getByText("Start")).toBeVisible();
+	expect(within(dialog).queryByText("Updates")).toBeNull();
+});
+
+test("subscribes once, as Conductor, and keeps the subscribed state when the step is left and shown again", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	const track = startUserpilot();
+	const bodies: unknown[] = [];
+	let answer: () => void = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post(SUBMIT_URL, async ({ request }) => {
+			bodies.push(await request.json());
+			await answered;
+			return HttpResponse.json({ inlineMessage: "Thanks" });
+		}),
+	);
+	await openWelcome();
+	expect(screen.getByText("Updates")).toBeVisible();
+
+	// Act
+	const user = await subscribeAs("ada@example.com");
+	const subscribe = screen.getByRole("button", { name: "Subscribe" });
+	await waitFor(() => expect(subscribe).toBeDisabled());
+	expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+	await act(async () => answer());
+	await screen.findByText("ada@example.com", { exact: false });
+	await user.click(screen.getByRole("button", { name: "Back" }));
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+
+	// Assert
+	expect(screen.getByText(/as ada@example\.com/)).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+	expect(bodies).toEqual([
+		{
+			fields: [{ name: "email", value: "ada@example.com" }],
+			submittedAt: expect.any(Number),
+			context: { pageName: "Conductor" },
+		},
+	]);
+	expect(track).toHaveBeenCalledWith("newsletter_subscribed");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await screen.findByRole("heading", { name: "You're set up" });
+});
+
+test.each([
+	[
+		"a 400 for an invalid email",
+		() =>
+			HttpResponse.json(
+				{ status: "error", errors: [{ errorType: "INVALID_EMAIL" }] },
+				{ status: 400 },
+			),
+		"Enter an email address, like name@example.com",
+		{ reason: "invalid_email" },
+	],
+	[
+		"another error",
+		() => HttpResponse.json({ status: "error" }, { status: 500 }),
+		"Couldn't subscribe. Check your connection and try again.",
+		{ reason: "http_error", status: 500 },
+	],
+	[
+		"no connection",
+		() => HttpResponse.error(),
+		"Couldn't subscribe. Check your connection and try again.",
+		{ reason: "network" },
+	],
+])(
+	"shows %s under the field, keeps the email, and Skip still goes to Start",
+	async (_, respond, message, failure) => {
+		// Arrange
+		inDesktopApp({ newsletter: NEWSLETTER });
+		const track = startUserpilot();
+		server.use(http.post(SUBMIT_URL, respond));
+		await openWelcome();
+
+		// Act
+		const user = await subscribeAs("ada@example.com");
+
+		// Assert
+		expect(await screen.findByRole("alert")).toHaveTextContent(message);
+		expect(screen.getByLabelText("Email address")).toHaveValue(
+			"ada@example.com",
+		);
+		expect(track).toHaveBeenCalledWith("newsletter_subscribe_failed", failure);
+		await user.click(screen.getByRole("button", { name: "Skip" }));
+		await screen.findByRole("heading", { name: "You're set up" });
+	},
+);
+
+test("drops an email typed but not sent when the step is left", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await user.type(screen.getByLabelText("Email address"), "ada@example.com");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Back" }));
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+
+	// Assert
+	expect(screen.getByLabelText("Email address")).toHaveValue("");
+});
+
+test("records a timeout while reading a 400's body as a timeout", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	const track = startUserpilot();
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await screen.findByRole("heading", { name: "Stay in touch" });
+	vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+		ok: false,
+		status: 400,
+		json: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
+	} as unknown as Response);
+
+	// Act
+	await user.type(
+		screen.getByLabelText("Email address"),
+		"ada@example.com{Enter}",
+	);
+
+	// Assert
+	await screen.findByRole("alert");
+	expect(track).toHaveBeenCalledWith("newsletter_subscribe_failed", {
+		reason: "timeout",
+	});
+});
+
+test("sends no newsletter event once usage data is switched off, and still subscribes", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER, usageData: true });
+	const track = startUserpilot();
+	server.use(http.post(SUBMIT_URL, () => HttpResponse.json({})));
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	await user.click(
+		screen.getByRole("switch", {
+			name: "Share usage data with TransitionZero and our analytics provider",
+		}),
+	);
+
+	// Act
+	await subscribeAs("ada@example.com");
+
+	// Assert
+	await screen.findByText(/as ada@example\.com/);
+	expect(track.mock.calls.map(([name]) => name)).not.toContain(
+		"newsletter_subscribed",
+	);
+});
+
+test("sends one request for two submits in a row", async () => {
+	// Arrange
+	inDesktopApp({ newsletter: NEWSLETTER });
+	let posts = 0;
+	server.use(
+		http.post(SUBMIT_URL, () => {
+			posts += 1;
+			return HttpResponse.json({});
+		}),
+	);
+	await openWelcome();
+	const user = await goToStep("Work with an AI agent");
+	await user.click(screen.getByRole("button", { name: "Continue" }));
+	await user.type(screen.getByLabelText("Email address"), "ada@example.com");
+	const form = screen.getByLabelText("Email address").closest("form");
+
+	// Act
+	act(() => {
+		fireEvent.submit(form as HTMLFormElement);
+		fireEvent.submit(form as HTMLFormElement);
+	});
+
+	// Assert
+	await screen.findByText(/as ada@example\.com/);
+	expect(posts).toBe(1);
 });

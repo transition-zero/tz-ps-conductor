@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { IpcMain, IpcMainInvokeEvent, MessageBoxOptions } from "electron";
 import type { OwnedSettings } from "./config-document.ts";
@@ -28,10 +29,36 @@ export interface WelcomeChoices {
 	readonly aiClientsSaved: boolean;
 	/** Unset when the build has no Userpilot token. */
 	readonly usageData?: boolean;
+	/** Unset when the build has no newsletter form. */
+	readonly newsletter?: NewsletterForm;
 	/** Unset while the server is down. */
 	readonly mcpUrl?: string;
 	/** What `apply` would restart for, as its confirmation lists them. */
 	readonly changes: readonly string[];
+}
+
+export interface NewsletterForm {
+	readonly portalId: string;
+	readonly formId: string;
+}
+
+/** Only a release build has the form: the release workflow stamps it into the
+ * packaged `package.json`. */
+export function readNewsletterForm(
+	appPath: string,
+): NewsletterForm | undefined {
+	try {
+		const { newsletterPortalId, newsletterFormId } = JSON.parse(
+			readFileSync(path.join(appPath, "package.json"), "utf8"),
+		) as Record<string, unknown>;
+		// electron-builder's `-c` parses a numeric portal ID as a number.
+		const [portalId, formId] = [newsletterPortalId, newsletterFormId].map(
+			(id) => (typeof id === "string" || typeof id === "number" ? `${id}` : ""),
+		);
+		return portalId && formId ? { portalId, formId } : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 export type WelcomeApply = SaveResult | { readonly outcome: "cancelled" };
@@ -67,6 +94,7 @@ export interface WelcomeOptions {
 	>;
 	readonly preferences: Pick<Preferences, "welcomeShown">;
 	readonly productTips: Pick<ProductTips, "hasToken" | "isOn" | "choose">;
+	readonly newsletter?: NewsletterForm;
 	readonly home: string;
 	/** A native message box; resolves the index of the button pressed. */
 	ask(options: MessageBoxOptions): Promise<number>;
@@ -164,6 +192,9 @@ export class Welcome {
 						usageData: this.#staged.usageData ?? this.#options.productTips.isOn,
 					}
 				: {}),
+			...(this.#options.newsletter === undefined
+				? {}
+				: { newsletter: this.#options.newsletter }),
 			...(view.mcpUrl === undefined ? {} : { mcpUrl: view.mcpUrl }),
 			changes: changes.labels,
 		};
