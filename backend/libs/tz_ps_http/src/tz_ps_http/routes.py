@@ -78,6 +78,7 @@ from tz_ps_models import (
     JobStatus,
     LocatedMessage,
     Measure,
+    NetworkDimension,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -5330,6 +5331,7 @@ class _AuthoredNetwork(NamedTuple):
     framework_name: str
     """As the network spells it."""
     framework: Framework
+    dimensions: tuple[NetworkDimension, ...]
 
 
 def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
@@ -5339,7 +5341,7 @@ def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     name = record.framework_name
-    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name), record.dimensions)
 
 
 def _read_run_measures(

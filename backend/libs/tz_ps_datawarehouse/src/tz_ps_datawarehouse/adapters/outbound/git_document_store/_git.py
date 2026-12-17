@@ -1875,6 +1875,12 @@ def find_run_values_blob(
     return None if found is None else (name, found)
 
 
+_RUN_VALUES_FILE_NAMES: dict[str, str] = {}
+"""By the sha of a version's document. The sha names one content in every warehouse, so
+an entry never goes stale, and each lookup of a version with no dimension would otherwise
+parse its whole document."""
+
+
 def _holds_the_older_name(
     root: Path, commit_sha: str, held: Mapping[str, str], reader: GitReader | None
 ) -> bool:
@@ -1891,8 +1897,14 @@ def _read_run_values_file_name(
     ]
     if len(documents) != 1:
         return RUN_VALUES_FILE
-    document = json.loads(read_blob(root, documents[0].sha, reader=reader))
-    return build_run_values_file_name(document)
+    sha = documents[0].sha
+    name = _RUN_VALUES_FILE_NAMES.get(sha)
+    if name is None:
+        name = build_run_values_file_name(json.loads(read_blob(root, sha, reader=reader)))
+        if len(_RUN_VALUES_FILE_NAMES) >= _CACHED_COMMITS:
+            _RUN_VALUES_FILE_NAMES.clear()
+        _RUN_VALUES_FILE_NAMES[sha] = name
+    return name
 
 
 def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:
