@@ -168,7 +168,7 @@ class _MeasureShape:
     aggregate reads them apart, so the read is refused. Two shapes are not counted here: a
     component whose ports are added up, because adding them adds a repeated row too, and
     two totals of a measure that varies over time, which neither path reads."""
-    names_labels: bool = False
+    has_coordinates_column: bool = False
     """The file holds the ``coordinates`` column, so a row can be one label's."""
 
 
@@ -409,12 +409,12 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     )
 
 
-def _build_measure_rows(run_values: Path, bus: str, names_labels: bool) -> str:
+def _build_measure_rows(run_values: Path, bus: str, has_coordinates_column: bool) -> str:
     """Every row of the file that a leaf of the plan reads, by measure and component.
 
     Only the rows that name no label: a network that holds a dimension holds a set of rows
     for each label, and a formula that read them all would add the labels together."""
-    unlabelled = f" AND held.{_COORDINATES} IS NULL" if names_labels else ""
+    unlabelled = f" AND held.{_COORDINATES} IS NULL" if has_coordinates_column else ""
     return (
         f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_NAME}, {bus}, "
         "held.timestep_index, held.value "
@@ -450,12 +450,12 @@ def _read_measure_shape(
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
     bus = f"held.{_BUS}" if _holds_a_column(connection, run_values, _BUS) else f"NULL AS {_BUS}"
-    names_labels = _holds_a_column(connection, run_values, _COORDINATES)
+    has_coordinates_column = _holds_a_column(connection, run_values, _COORDINATES)
     named = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
     inside = _build_in_horizon(plan)
     connection.execute(
         f"INSERT INTO {_SHAPE} "
-        f"WITH rows AS ({_build_measure_rows(run_values, bus, names_labels)}), "
+        f"WITH rows AS ({_build_measure_rows(run_values, bus, has_coordinates_column)}), "
         f"per_bus AS (SELECT {named}, {_BUS}, "
         "count(timestep_index) AS over_time, "
         f"count(timestep_index) FILTER (WHERE {inside}) AS inside, "
@@ -476,7 +476,7 @@ def _read_measure_shape(
         is_ported=bool(found[0]),
         holds_a_total_alone=bool(found[1]),
         repeats_a_timestep=bool(found[2]),
-        names_labels=names_labels,
+        has_coordinates_column=has_coordinates_column,
     )
 
 
@@ -529,7 +529,7 @@ def _build_measures_select(
     after this, which is the same order."""
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return build_empty_measures_select()
-    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}", shape.names_labels)
+    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}", shape.has_coordinates_column)
     held = f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value FROM ({rows})"
     if not shape.is_ported:
         return held

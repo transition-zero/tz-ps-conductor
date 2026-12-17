@@ -325,7 +325,9 @@ class TestTheWorkerAndACancel:
         runner.solvers.add_solver(_Solver())
         job_id = _latest_job_id(runner, run_id)
         space = HandoverSpace(handover_store, handover_writer)
-        write_solved_handover(space.build_output_handover(job_id, 1), metadata={})
+        write_solved_handover(
+            space.build_output_handover(job_id, 1, holds_a_dimension=False), metadata={}
+        )
         runner.cancel(run_id)
 
         # Act

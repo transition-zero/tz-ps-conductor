@@ -2537,16 +2537,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         """``write`` takes the version's run values file and writes its successor."""
         commit_sha = self._get_commit_sha(key, version_id)
-        names_labels = bool(self.get_record(key, version_id=VersionId(commit_sha)).dimensions)
+        holds_a_dimension = bool(self.get_record(key, version_id=VersionId(commit_sha)).dimensions)
         expected = _git.find_run_values_ref_sha(
-            self._root, commit_sha, names_labels=names_labels, reader=self._reader
+            self._root, commit_sha, holds_a_dimension=holds_a_dimension, reader=self._reader
         )
         with TemporaryDirectory() as scratch:
             fresh = Path(scratch) / "fresh.parquet"
             write(_git.find_run_values(self._root, commit_sha, Path(scratch)), fresh)
             self._write_after_any_pending_rename(
                 lambda: self._write_run_values_ref(
-                    key, commit_sha, fresh, expected, names_labels=names_labels
+                    key, commit_sha, fresh, expected, holds_a_dimension=holds_a_dimension
                 )
             )
 
@@ -2557,7 +2557,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         run_values: Path,
         expected: str,
         *,
-        names_labels: bool,
+        holds_a_dimension: bool,
     ) -> None:
         """Under the lock a delete holds, so no ref outlives its version, and a merge
         that read the run values another write has since replaced raises."""
@@ -2575,7 +2575,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 commit_sha,
                 run_values,
                 expected=expected,
-                names_labels=names_labels,
+                holds_a_dimension=holds_a_dimension,
                 writer=self._reads.writer,
             )
             if current_sha == commit_sha:

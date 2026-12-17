@@ -67,22 +67,19 @@ class HandoverSpace:
         return self._build_handover_under(f"{_build_job_prefix(job_id)}/{attempt}/input")
 
     def build_output_handover(
-        self, job_id: str, attempt: int, *, holds_labels: bool = False
+        self, job_id: str, attempt: int, *, holds_a_dimension: bool
     ) -> NetworkHandover:
-        """``holds_labels`` is whether the network solved holds a dimension, which names
-        the run values under ``HandoverKeys.run_values_by_label``."""
+        """The run values of a network that holds a dimension are named under
+        ``HandoverKeys.run_values_by_label``."""
         return self._build_handover_with_run_values(
-            f"{_build_job_prefix(job_id)}/{attempt}/output", holds_labels=holds_labels
+            f"{_build_job_prefix(job_id)}/{attempt}/output", holds_a_dimension=holds_a_dimension
         )
 
-    def build_measures_handover(
-        self, work_id: str, *, holds_labels: bool = False
-    ) -> NetworkHandover:
+    def build_measures_handover(self, work_id: str, *, holds_a_dimension: bool) -> NetworkHandover:
         """Where a stored version is put to work out its measures. Derived from
-        ``work_id`` alone, so a repeated attempt writes the same objects again.
-        ``holds_labels`` is ``build_output_handover``'s."""
+        ``work_id`` alone, so a repeated attempt writes the same objects again."""
         return self._build_handover_with_run_values(
-            f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}", holds_labels=holds_labels
+            f"{MEASURES_PREFIX}{_SEPARATOR}{work_id}", holds_a_dimension=holds_a_dimension
         )
 
     def build_handover_from_record(self, record: HandoverKeys) -> NetworkHandover:
@@ -153,15 +150,15 @@ class HandoverSpace:
         )
 
     def _build_handover_with_run_values(
-        self, prefix: str, *, holds_labels: bool
+        self, prefix: str, *, holds_a_dimension: bool
     ) -> NetworkHandover:
         run_values = ObjectKey(f"{prefix}{_SEPARATOR}{_RUN_VALUES}")
         return NetworkHandover(
             self.object_store,
             topology=ObjectKey(f"{prefix}{_SEPARATOR}{_TOPOLOGY}"),
             series=ObjectKey(f"{prefix}{_SEPARATOR}{_SERIES}"),
-            run_values=None if holds_labels else run_values,
-            run_values_by_label=run_values if holds_labels else None,
+            run_values=None if holds_a_dimension else run_values,
+            run_values_by_label=run_values if holds_a_dimension else None,
         )
 
 

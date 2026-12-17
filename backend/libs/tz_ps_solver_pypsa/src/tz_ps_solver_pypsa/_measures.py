@@ -239,15 +239,15 @@ def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiI
 
 def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
     """``prices`` groups by bus only, so each bus gets the index of the other totals."""
-    by_scenario = network.has_scenarios
-    if by_scenario:
+    has_scenarios = network.has_scenarios
+    if has_scenarios:
         prices = _calculate_scenario_prices(network)
     else:
         prices = network.statistics.prices(weighting="load", round=0).dropna()
-    buses = (prices.index.get_level_values(_NAME) if by_scenario else prices.index).astype(str)
+    buses = (prices.index.get_level_values(_NAME) if has_scenarios else prices.index).astype(str)
     arrays = [[_BUS_TYPE] * len(buses), buses, buses]
     levels = [_COMPONENT, _NAME, _BUS]
-    if by_scenario:
+    if has_scenarios:
         arrays.insert(0, prices.index.get_level_values(SCENARIO))
         levels.insert(0, SCENARIO)
     index = pd.MultiIndex.from_arrays(arrays, names=levels)

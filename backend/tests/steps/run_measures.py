@@ -132,7 +132,7 @@ def _(
     def build_without_run_values(
         space: HandoverSpace, job_id: str, attempt: int, **_: Any
     ) -> NetworkHandover:
-        record = build_output_handover(space, job_id, attempt).as_record()
+        record = build_output_handover(space, job_id, attempt, holds_a_dimension=False).as_record()
         return space.build_handover_from_record(record.model_copy(update={"run_values": None}))
 
     with monkeypatch.context() as patched:
