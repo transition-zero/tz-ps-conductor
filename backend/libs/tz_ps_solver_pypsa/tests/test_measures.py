@@ -514,6 +514,42 @@ def test_a_load_weighted_price_is_pypsa_s_unrounded_value(fractional: pypsa.Netw
 
 
 @pytest.fixture(scope="module")
+def priced_by_scenario() -> pypsa.Network:
+    """One bus whose price is 5 at the first snapshot and 50 at the second in both stochastic
+    scenarios, which PyPSA gives already weighted by the probability of 0.5. The load is 1
+    then 9 in "low" and 4 then 8 in "high"."""
+    logging.getLogger("linopy").setLevel(logging.WARNING)
+    network = pypsa.Network()
+    network.set_snapshots(range(2))
+    network.add("Bus", "b")
+    network.add("Generator", "cheap", bus="b", p_nom=5, marginal_cost=10)
+    network.add("Generator", "dear", bus="b", p_nom=100, marginal_cost=100)
+    network.add("Load", "demand", bus="b", p_set=[1.0, 9.0])
+    network.set_scenarios({"low": 0.5, "high": 0.5})
+    network.c.loads.dynamic.p_set.loc[:, ("high", "demand")] = [4.0, 8.0]
+    network.optimize(include_objective_constant=False)
+    return network
+
+
+@requires_pypsa
+def test_a_load_weighted_price_weights_by_the_withdrawal_of_its_own_stochastic_scenario(
+    priced_by_scenario: pypsa.Network,
+) -> None:
+    # Act
+    frame = build_measure_values(
+        priced_by_scenario,
+        names={"load_weighted_price"},
+        scenarios={"low": "low", "high": "high"},
+    )
+
+    # Assert
+    held = {str(row.coordinates): row.value for row in frame.itertuples()}
+    assert held == pytest.approx(
+        {"scenario=low": 455 / 10, "scenario=high": 420 / 12}, rel=0, abs=UNROUNDED
+    )
+
+
+@pytest.fixture(scope="module")
 def congested() -> pypsa.Network:
     """The line carries 70 MW of its 70 at t0 and t1, and 60 at t2. The price is 10 at zone_1
     throughout, and at zone_2 50, 50 and 10, so the rent is 70 * 40 * 1.5 at t0, 70 * 40 * 2
