@@ -161,6 +161,11 @@ Feature: Measures of one label
     When the measures query POST /values:query {"expressions": ["sum(Generator.capital_cost)", "sum(opex(Generator))"]} is sent
     Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
 
+  Scenario: A values query of a network that is not solved answers that before it asks for a label
+    Given the scenarios network is saved
+    When the measures query POST /values:query {"expression": "sum(opex(Generator))"} is sent
+    Then the HTTP request answers 409 as application/problem+json with the problem "network-not-solved"
+
   Scenario: A values query of inputs alone still answers for a network with stochastic scenarios
     Given the scenarios network is solved
     When the measures query POST /values:query {"expression": "sum(Generator.capital_cost)"} is sent

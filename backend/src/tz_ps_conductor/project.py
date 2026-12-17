@@ -1153,9 +1153,11 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        validate_no_measure_needs_a_label(
-            query.expressions or (query.expression,), values, stored.record.dimensions
-        )
+        # A version that is not solved is left to the plan, which refuses its result read.
+        if values.is_solved:
+            validate_no_measure_needs_a_label(
+                query.expressions or (query.expression,), values, stored.record.dimensions
+            )
         planned = read_value_plan(
             stored, values, query, self._projects.planned_reads, self._projects.read_limits
         )
