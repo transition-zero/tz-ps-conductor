@@ -177,6 +177,31 @@ SINGLE_SNAPSHOT_EXPANSION = BuiltTemplate(
     reference=Reference(objective=1800.0),
 )
 
+# The same 30 MW load and expandable generator, with 20 MW of it already built. PyPSA
+# reports the 20 MW's capital cost, 200, as the objective constant, and the total is the
+# same 30 * 50 + 30 * 10.
+SINGLE_SNAPSHOT_EXPANSION_FROM_EXISTING = BuiltTemplate(
+    framework="PyPSA",
+    snapshots=1,
+    spacing_hours=1,
+    components=(
+        TemplateComponent("Bus", "zone_1", {}),
+        TemplateComponent(
+            "Generator",
+            "gas",
+            {
+                "bus": "zone_1",
+                "p_nom": 20.0,
+                "p_nom_extendable": True,
+                "capital_cost": 10.0,
+                "marginal_cost": 50.0,
+            },
+        ),
+        TemplateComponent("Load", "demand", {"bus": "zone_1", "p_set": 30.0}),
+    ),
+    reference=Reference(objective=1800.0),
+)
+
 # An electrolyser taking power to hydrogen and recovering waste heat: a third port, which
 # PyPSA grows per network instance. 10 MW of hydrogen at 0.5 efficiency draws 20 MW, so the
 # objective is 20 * 50, and the heat port carries 0.25 * 20.
@@ -442,6 +467,7 @@ TEMPLATES: Mapping[str, NetworkTemplate] = {
     ),
     "single-snapshot dispatch": SINGLE_SNAPSHOT_DISPATCH,
     "single-snapshot expansion": SINGLE_SNAPSHOT_EXPANSION,
+    "single-snapshot expansion from existing capacity": SINGLE_SNAPSHOT_EXPANSION_FROM_EXISTING,
     "single-snapshot coupled": SINGLE_SNAPSHOT_COUPLED,
     "three-hourly expansion": _THREE_HOURLY_EXPANSION,
     "three-hourly CO2 limit": _THREE_HOURLY_CO2_LIMIT,

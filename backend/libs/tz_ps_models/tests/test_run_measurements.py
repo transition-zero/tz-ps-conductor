@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 from tz_ps_models import (
     OBJECTIVE,
+    OBJECTIVE_CONSTANT,
     SOLVE_TIME,
     ExtendedFloat,
     JobStatus,
@@ -35,6 +36,35 @@ def test_an_objective_is_kept_as_a_number_or_its_sentinel(
 
     # Assert
     assert measurements.objective == expected
+
+
+@pytest.mark.parametrize(
+    ("objective", "constant", "expected"),
+    [
+        (65_532.28, 200.0, 65_732.28),
+        (65_732.28, 0.0, 65_732.28),
+        (1500.0, None, 1500.0),
+        (1500.0, "200", 1500.0),
+        (1500.0, float("nan"), "NaN"),
+        (1500.0, "Infinity", "Infinity"),
+        (1e308, 1e308, "Infinity"),
+        ("Infinity", 200.0, "Infinity"),
+        (None, 200.0, None),
+    ],
+)
+def test_the_objective_is_the_stored_one_plus_the_objective_constant_held_apart(
+    objective: MetadataValue, constant: MetadataValue | None, expected: float | str | None
+) -> None:
+    # Arrange
+    metadata = {OBJECTIVE: objective} if objective is not None else {}
+    if constant is not None:
+        metadata[OBJECTIVE_CONSTANT] = constant
+
+    # Act
+    measurements = RunMeasurements.build_from_metadata(metadata)
+
+    # Assert
+    assert measurements.objective == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(

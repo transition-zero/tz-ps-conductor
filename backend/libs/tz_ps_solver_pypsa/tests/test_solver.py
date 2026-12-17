@@ -301,22 +301,33 @@ def _expandable_from_existing_capacity() -> NetworkModel:
     return model
 
 
+_EXISTING_CAPACITY_COST = 20_000.0
+"""The 200 MW already built, at a capital cost of 100."""
+
+_TOTAL_OBJECTIVE_OF_THE_EXPANSION = 55_000.0
+"""500 MW built at a capital cost of 100, and 500 MW generated at a marginal cost of 10."""
+
+
 @requires_pypsa
-def test_solve_stores_the_constant_pypsa_took_out_of_the_objective() -> None:
+def test_solve_stores_the_capital_cost_of_existing_capacity_as_the_objective_constant() -> None:
+    metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
+
+    assert metadata[OBJECTIVE_CONSTANT] == pytest.approx(_EXISTING_CAPACITY_COST)
+    assert metadata[OBJECTIVE] == pytest.approx(
+        _TOTAL_OBJECTIVE_OF_THE_EXPANSION - _EXISTING_CAPACITY_COST
+    )
+
+
+@requires_pypsa
+def test_a_run_can_ask_for_the_capital_cost_inside_the_objective() -> None:
     request = replace(
         _request_for(_expandable_from_existing_capacity()),
-        params={"include_objective_constant": True},
+        params={"include_objective_constant": False},
     )
 
     metadata = _topology_of(_solver().solve(request))["metadata"]
 
-    assert metadata[OBJECTIVE_CONSTANT] == pytest.approx(20_000.0)
-
-
-@requires_pypsa
-def test_solve_stores_an_objective_constant_of_nothing_by_default() -> None:
-    metadata = _topology_of(_written_by(_expandable_from_existing_capacity()))["metadata"]
-
+    assert metadata[OBJECTIVE] == pytest.approx(_TOTAL_OBJECTIVE_OF_THE_EXPANSION)
     assert metadata[OBJECTIVE_CONSTANT] == 0.0
 
 
@@ -862,7 +873,7 @@ _DEFAULT_CALL = {
     "solver_options": {"solver": "hipo"},
     "io_api": "direct",
     "set_names": False,
-    "include_objective_constant": False,
+    "include_objective_constant": True,
     "assign_all_duals": True,
 }
 
@@ -1005,7 +1016,7 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
         "time_limit": 60,
         "mip_gap": 0.01,
         "solver_options": {"presolve": "off", "threads": 4},
-        "include_objective_constant": True,
+        "include_objective_constant": False,
         "assign_all_duals": True,
         "linearized_unit_commitment": False,
         "transmission_losses": 0,
@@ -1029,7 +1040,7 @@ def test_chosen_params_are_mapped_onto_the_optimize_call(
             },
             "io_api": "direct",
             "set_names": False,
-            "include_objective_constant": True,
+            "include_objective_constant": False,
             "linearized_unit_commitment": False,
             "transmission_losses": 0,
             "assign_all_duals": True,
@@ -1229,7 +1240,7 @@ def test_the_solver_log_opens_with_the_effective_call(tmp_path: Path) -> None:
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', "
         "solver_options={'solver': 'ipm', 'threads': 1}, "
-        "io_api='direct', set_names=False, include_objective_constant=False, "
+        "io_api='direct', set_names=False, include_objective_constant=True, "
         "assign_all_duals=True)"
     )
 
@@ -1319,7 +1330,7 @@ def test_the_solver_log_of_a_solve_with_no_params_names_todays_call(tmp_path: Pa
     # Assert
     assert log.lines[0].text == (
         "Solving with optimize(solver_name='highs', solver_options={'solver': 'hipo'}, "
-        "io_api='direct', set_names=False, include_objective_constant=False, "
+        "io_api='direct', set_names=False, include_objective_constant=True, "
         "assign_all_duals=True)"
     )
 
@@ -2082,7 +2093,7 @@ def test_another_solver_is_named_and_given_no_highs_option() -> None:
     # Assert
     assert arguments == {
         "solver_name": "gurobi",
-        "include_objective_constant": False,
+        "include_objective_constant": True,
         "assign_all_duals": True,
     }
 

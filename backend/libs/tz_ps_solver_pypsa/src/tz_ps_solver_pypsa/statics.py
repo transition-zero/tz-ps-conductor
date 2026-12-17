@@ -38,6 +38,9 @@ class SolveMeasurements:
     has_duals: bool = True
     """False for a problem with integer variables."""
 
+    def calculate_total_objective(self) -> float:
+        return self.objective + self.objective_constant
+
 
 _NO_DUALS = "The problem holds integer variables, and such a problem has no duals."
 

@@ -42,7 +42,6 @@ from tz_ps_expressions import (
 )
 from tz_ps_models import (
     HAS_RESULTS,
-    OBJECTIVE,
     AttributeFailure,
     ComponentKey,
     ComponentModel,
@@ -79,6 +78,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     find_gaps,
+    find_total_objective,
     get_series_fields,
     list_dependents,
     list_referrers,
@@ -561,8 +561,9 @@ class Network:
 
     @property
     def objective(self) -> float:
-        """The objective the solve recorded: NaN when a succeeded solve recorded none.
-        Raises NetworkNotSolvedError unless the status is SUCCEEDED."""
+        """The stored objective with the stored objective constant included:
+        NaN when a succeeded solve recorded none. Raises NetworkNotSolvedError unless the
+        status is SUCCEEDED."""
         if self._model.status is not NetworkStatus.SUCCEEDED:
             if self._version_info is None:
                 raise NetworkNotSolvedError(
@@ -572,7 +573,8 @@ class Network:
                     remedy="This network has never been saved, so nothing has solved it.",
                 )
             raise NetworkNotSolvedError(self.project_name, self.name, self._model.status.value)
-        return float(self._model.metadata.get(OBJECTIVE, math.nan))
+        total = find_total_objective(self._model.metadata)
+        return math.nan if total is None else float(total)
 
     def calculate_derived_value(self, expression: str) -> Cells:
         """The cells that ``Project.calculate_derived_values`` gives for ``expression`` on this
