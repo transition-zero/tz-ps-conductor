@@ -401,14 +401,14 @@ class TestTheRunValuesKeyOfASolveFromAHandover:
         assert handed.run_values is not None
         assert handed.run_values_by_label is None
 
-    def test_a_network_that_holds_a_dimension_is_handed_a_key_of_its_own(
+    @pytest.fixture
+    def solving_with_a_dimension(
         self,
         run_store: RunStore,
         networks: NetworkWarehouse,
         projects: ProjectWarehouse,
         space: HandoverSpace,
-    ) -> None:
-        # Arrange
+    ) -> _Solving:
         network = _input_network()
         network.set_dimensions(
             [
@@ -424,16 +424,39 @@ class TestTheRunValuesKeyOfASolveFromAHandover:
         projects.create(ProjectModel(name=KEY.project))
         version = networks.add(network, "create network").version_id
         networks.write_handover(KEY, space.build_handover_from_record(INPUT_KEYS), version)
-        solving = _solving(run_store, networks, projects, space, _DispatchingSolver())
+        return _solving(run_store, networks, projects, space, _DispatchingSolver())
 
-        # Act
-        solving.runner.solve(HANDOVER_REQUEST)
+    def test_a_network_that_holds_a_dimension_is_handed_a_key_of_its_own(
+        self, solving_with_a_dimension: _Solving
+    ) -> None:
+        solving_with_a_dimension.runner.solve(HANDOVER_REQUEST)
 
-        # Assert
-        (request,) = solving.solver.requests
+        (request,) = solving_with_a_dimension.solver.requests
         handed = request.output_handover.as_record()
         assert handed.run_values is None
         assert handed.run_values_by_label is not None
+
+    def test_a_target_that_names_the_key_it_had_holds_no_run_values_of_a_network_with_a_dimension(
+        self, solving_with_a_dimension: _Solving, space: HandoverSpace, handover_store: ObjectStore
+    ) -> None:
+        """The rows of each label would otherwise sit under the key an app released before
+        dimensions reads, and that app adds every row."""
+        # Arrange
+        key = _write_earlier_run_values(handover_store)
+
+        # Act
+        run_id = solving_with_a_dimension.runner.solve(MEASURED_REQUEST)
+
+        # Assert
+        assert solving_with_a_dimension.runner.get_status(run_id) is JobStatus.SUCCEEDED
+        (request,) = solving_with_a_dimension.solver.requests
+        assert request.output_handover.as_record().run_values_by_label is not None
+        target = space.build_handover_from_record(MEASURED_TARGET_KEYS)
+        assert _read_topology(target)["status"] == "succeeded"
+        assert _read_rows(target)
+        assert not handover_store.exists(key)
+        written = handover_store.iterate_keys_under(ObjectKey("workflow-run/run-7/solve"))
+        assert [held for held in written if "run_values" in held] == []
 
     def test_an_input_whose_document_cannot_be_read_fails_the_run_as_a_storage_error(
         self, solving: _Solving, handover_store: ObjectStore

@@ -590,10 +590,28 @@ class LocalSolveWorker:
         self._handover.write_results_run_id(attempt.handover, run.run_id)
         self._handover.write_solved_network(
             handovers.input.keys,
-            attempt.handover,
+            self._build_solved_keys_for_the_target(run, attempt.handover, handovers.target.keys),
             handovers.target.keys,
             takes_changed_inputs=bool(fixed),
         )
+
+    @staticmethod
+    def _build_solved_keys_for_the_target(
+        run: Run, solved: HandoverKeys, target: HandoverKeys
+    ) -> HandoverKeys:
+        """``solved`` without its run values where they hold a set of rows for each label and
+        ``target`` names only ``run_values``, the key an app released before dimensions
+        reads and adds every row of. A run store keeps that key alone of a target's keys, so
+        such a target holds no run values, and the measures job adds them to the version a
+        later save stores."""
+        if solved.run_values_by_label is None or target.run_values is None:
+            return solved
+        logger.warning(
+            "run %r solved a network that holds a dimension into a handover, which keeps "
+            "no measures of such a network; they are worked out when the result is saved",
+            run.run_id,
+        )
+        return solved.model_copy(update={"run_values_by_label": None})
 
     def _list_applied_fixes(
         self, method: RunMethod | None, params: Mapping[str, JsonValue], solved: HandoverKeys
