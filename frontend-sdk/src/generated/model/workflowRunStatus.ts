@@ -54,7 +54,7 @@
  */
 
 /**
- * `not_converged` is a run that stopped at the pass limit of a loop before the loop finished. `stopped` is a run that ended after the step key that its request named as the last to run.
+ * `partially_succeeded` is a run that reached its end with one or more branches of a branches step that did not succeed. `not_converged` is a run that stopped at the pass limit of a loop before the loop finished. `stopped` is a run that ended after the step key that its request named as the last to run.
  */
 export type WorkflowRunStatus = typeof WorkflowRunStatus[keyof typeof WorkflowRunStatus];
 
@@ -63,6 +63,7 @@ export const WorkflowRunStatus = {
   queued: 'queued',
   running: 'running',
   succeeded: 'succeeded',
+  partially_succeeded: 'partially_succeeded',
   not_converged: 'not_converged',
   failed: 'failed',
   cancelled: 'cancelled',

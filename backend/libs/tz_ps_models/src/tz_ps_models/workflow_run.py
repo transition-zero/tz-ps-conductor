@@ -20,6 +20,7 @@ class WorkflowRunStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -31,8 +32,10 @@ class WorkflowRunStatus(StrEnum):
 
 
 class StepStatus(StrEnum):
+    NOT_STARTED = "not_started"
     RUNNING = "running"
     SUCCEEDED = "succeeded"
+    PARTIALLY_SUCCEEDED = "partially_succeeded"
     INFEASIBLE = "infeasible"
     NOT_CONVERGED = "not_converged"
     FAILED = "failed"

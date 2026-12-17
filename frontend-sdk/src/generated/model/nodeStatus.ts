@@ -63,6 +63,7 @@ export const NodeStatus = {
   not_started: 'not_started',
   running: 'running',
   succeeded: 'succeeded',
+  partially_succeeded: 'partially_succeeded',
   infeasible: 'infeasible',
   not_converged: 'not_converged',
   failed: 'failed',

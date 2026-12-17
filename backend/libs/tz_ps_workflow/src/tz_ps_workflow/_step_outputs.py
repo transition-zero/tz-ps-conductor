@@ -54,6 +54,8 @@ _PLAIN: Final = "plain"
 
 _LOOP_RESULT: Final = "loop_result"
 
+_TUPLE: Final = "tuple"
+
 _IS_CONVERGED: Final = "is_converged"
 
 # A model's own config refuses a second one, so the annotation sits inside a tuple.
@@ -291,7 +293,45 @@ def _write_value(value: object, declared_type: Any, place: _Place) -> JsonValue:
         return {_MODEL: _write_model(value, declared_type, place)}
     if isinstance(value, LoopResult):
         return {_LOOP_RESULT: _write_loop_result(value, declared_type, place)}
+    if isinstance(value, tuple) and _holds_a_network_or_a_model(value):
+        return {_TUPLE: _write_tuple(value, declared_type, place)}
     return {_PLAIN: serialize_plain_value(value, place.prefix)}
+
+
+def _holds_a_network_or_a_model(value: tuple[object, ...]) -> bool:
+    """A tuple of plain values stays a plain node, so a record written before a tuple could
+    hold a network still reads back. A tuple of tuples is read to its deepest member."""
+    return any(
+        _holds_a_network_or_a_model(member)
+        if isinstance(member, tuple)
+        else isinstance(member, Network | BaseModel)
+        for member in value
+    )
+
+
+def _write_tuple(value: tuple[object, ...], declared_type: Any, place: _Place) -> JsonValue:
+    types = _list_member_types(declared_type, len(value))
+    return [
+        _write_value(member, member_type, place.build_inside(str(position)))
+        for position, (member, member_type) in enumerate(zip(value, types, strict=True))
+    ]
+
+
+def _list_member_types(declared_type: Any, count: int) -> list[Any]:
+    """``tuple[X, ...]`` declares one type for every member, and ``tuple[X, Y]`` one each."""
+    arguments = get_args(_find_tuple_type(declared_type))
+    if arguments[-1:] == (Ellipsis,):
+        return [arguments[0]] * count
+    return list(arguments)
+
+
+def _find_tuple_type(declared_type: Any) -> Any:
+    """``tuple[X, ...] | None`` declares the members of its tuple alternative, not of the
+    union, whose arguments are the tuple itself and NoneType."""
+    if get_origin(declared_type) not in _UNION_ORIGINS:
+        return declared_type
+    tuples = [member for member in get_args(declared_type) if get_origin(member) is tuple]
+    return tuples[0] if len(tuples) == 1 else declared_type
 
 
 def _write_loop_result(result: LoopResult[object], declared_type: Any, place: _Place) -> JsonValue:
@@ -394,6 +434,8 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
         return _load_model(held, output_type)
     if kind == _LOOP_RESULT:
         return _load_loop_result(held, output_type)
+    if kind == _TUPLE:
+        return _load_tuple(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
 
@@ -407,6 +449,14 @@ def _validate_the_type_takes_a_network(output_type: Any) -> None:
             f"the recorded output is a network, and the step that reads it answers "
             f"{build_type_text(output_type)}"
         )
+
+
+def _load_tuple(held: JsonValue, output_type: Any) -> tuple[object, ...]:
+    assert isinstance(held, list)
+    types = _list_member_types(output_type, len(held))
+    return tuple(
+        _load_value(member, member_type) for member, member_type in zip(held, types, strict=True)
+    )
 
 
 def _load_loop_result(held: JsonValue, output_type: Any) -> LoopResult[object]:

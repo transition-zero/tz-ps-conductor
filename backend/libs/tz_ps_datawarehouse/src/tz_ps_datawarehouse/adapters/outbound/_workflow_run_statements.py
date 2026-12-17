@@ -70,6 +70,8 @@ _REPLACED_STEP_FIELDS: Final = (
     "reused_from_run_id",
 )
 
+_UNENDED_STEP_STATUSES: Final = (StepStatus.NOT_STARTED.value, StepStatus.RUNNING.value)
+
 type UpsertInsert = PostgresqlInsert | SqliteInsert
 
 
@@ -305,10 +307,19 @@ class WorkflowRunStatements:
         statement = self._build_upsert(self._steps).values(
             [self._build_step_row(run_id, step) for step in steps]
         )
+        replaced = {field: statement.excluded[field] for field in _REPLACED_STEP_FIELDS}
         return statement.on_conflict_do_update(
             index_elements=[self._steps.c.run_id, self._steps.c.step_key],
-            set_={field: statement.excluded[field] for field in _REPLACED_STEP_FIELDS},
-            where=self._steps.c.status == StepStatus.RUNNING.value,
+            set_={**replaced, "started_at": self._build_start_of_a_replaced_step(statement)},
+            where=self._steps.c.status.in_(_UNENDED_STEP_STATUSES),
+        )
+
+    def _build_start_of_a_replaced_step(self, statement: UpsertInsert) -> ColumnElement[Any]:
+        """A row that has not started yet holds the time its list was written, so the row that
+        replaces it brings the time the step began; a running row keeps its first start."""
+        return case(
+            (self._steps.c.status == StepStatus.NOT_STARTED.value, statement.excluded.started_at),
+            else_=self._steps.c.started_at,
         )
 
     def build_save_upsert(self, saved: SavedStepOutput) -> Insert:
