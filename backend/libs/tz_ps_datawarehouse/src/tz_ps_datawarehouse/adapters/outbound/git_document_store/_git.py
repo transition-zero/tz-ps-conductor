@@ -105,6 +105,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
     find_run_values_name,
+    holds_a_dimension,
     parse_authoring_step,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -116,6 +117,8 @@ logger = logging.getLogger(__name__)
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 
 RUN_VALUES_BY_LABEL_FILE = "run_values_by_label.parquet"
 RUN_VALUES_BY_LABEL_REFS_PREFIX = f"{REF_ROOT}/run-values-by-label/"
@@ -125,8 +128,6 @@ label, and an app released before the ``coordinates`` column would add the sets 
 so that app must find no file under the names it knows."""
 
 _RUN_VALUES_FILES = (RUN_VALUES_BY_LABEL_FILE, RUN_VALUES_FILE)
-"""Where a version's run values live once added after its commit, keyed by the commit, so
-the version keeps its id. A ref there wins over the commit's own run values file."""
 FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
 """A version's figures added after its commit (#2801): a blob of the JSON object whose
 keys are metadata keys. A commit is written once, so a figure the write could not work
@@ -1664,12 +1665,6 @@ def find_aggregates(
     return extract_blob(root, blob_sha, scratch / AGGREGATES_FILE)
 
 
-def holds_a_dimension(document: Mapping[str, Any]) -> bool:
-    network = document.get("network")
-    held = network if isinstance(network, Mapping) else document
-    return bool(held.get("dimensions"))
-
-
 def build_run_values_file_name(document: Mapping[str, Any]) -> str:
     """The tree entry ``document``'s version keeps its run values under."""
     return RUN_VALUES_BY_LABEL_FILE if holds_a_dimension(document) else RUN_VALUES_FILE
@@ -1854,21 +1849,50 @@ def find_run_values_blob(
     root: Path, commit_sha: str, *, reader: GitReader | None = None
 ) -> tuple[str, str] | None:
     """As ``find_run_values_sha``, with the name of the tree entry the blob belongs
-    under: a version holds its run values under one of the two names and never both."""
-    for name in _RUN_VALUES_FILES:
-        names_labels = name == RUN_VALUES_BY_LABEL_FILE
-        ref = build_run_values_ref(commit_sha, names_labels=names_labels)
-        added = find_ref_sha(root, ref, reader=reader)
-        if added is not None:
-            return name, added
-    return next(
-        (
-            (entry.name, entry.sha)
-            for entry in list_tree_entries(root, commit_sha, reader=reader)
-            if entry.kind == "blob" and entry.name in _RUN_VALUES_FILES
-        ),
+    under.
+
+    Only the names of the version's own kind are read. A ref of the other name is not
+    the version's: on a version that holds a dimension it would read as rows that name no
+    label."""
+    entries = list_tree_entries(root, commit_sha, reader=reader)
+    held = next(
+        (entry for entry in entries if entry.kind == "blob" and entry.name in _RUN_VALUES_FILES),
         None,
     )
+    refs = {
+        name: find_ref_sha(
+            root,
+            build_run_values_ref(commit_sha, names_labels=name == RUN_VALUES_BY_LABEL_FILE),
+            reader=reader,
+        )
+        for name in _RUN_VALUES_FILES
+    }
+    if held is not None:
+        name = held.name
+    elif refs[RUN_VALUES_FILE] is None:
+        # Saves the read of the document: only a ref of the older name can be another
+        # kind's, because every version took that name before a dimension had its own.
+        name = RUN_VALUES_BY_LABEL_FILE
+    else:
+        name = _read_run_values_file_name(root, entries, reader)
+    added = refs[name]
+    if added is not None:
+        return name, added
+    return None if held is None else (name, held.sha)
+
+
+def _read_run_values_file_name(
+    root: Path, entries: Sequence[TreeEntry], reader: GitReader | None
+) -> str:
+    """Read off the version's document, which costs a read of it: for a version whose
+    commit holds no run values and that has a ref of the name every version once took."""
+    documents = [
+        entry for entry in entries if entry.kind == "blob" and entry.name.endswith(".json")
+    ]
+    if len(documents) != 1:
+        return RUN_VALUES_FILE
+    document = json.loads(read_blob(root, documents[0].sha, reader=reader))
+    return build_run_values_file_name(document)
 
 
 def list_tree_entries_with_run_values(root: Path, commit_sha: str) -> list[TreeEntry]:

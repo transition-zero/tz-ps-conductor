@@ -1466,6 +1466,71 @@ class TestRunValuesAddedToAVersionGoWithIt:
         ]
         assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
 
+    def test_a_ref_of_the_other_name_is_not_read_for_a_network_that_holds_a_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+        planted = tmp_path / "planted.parquet"
+        planted.write_bytes(b"rows that name no label")
+        _git.write_run_values_ref(tmp_path, str(first.version_id), planted, expected=_git.UNBORN)
+        planted.unlink()
+
+        # Act
+        found = _git.find_run_values_sha(tmp_path, str(first.version_id))
+
+        # Assert
+        assert found is None
+        assert warehouse.list_run_value_names(KEY) == []
+
+    def test_a_ref_of_the_other_name_does_not_hide_the_file_of_a_network_that_holds_a_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(True), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+        held = _git.find_run_values_blob(tmp_path, str(first.version_id))
+        assert held is not None
+        planted = tmp_path / "planted.parquet"
+        planted.write_bytes(b"rows that name no label")
+        _git.write_run_values_ref(tmp_path, str(first.version_id), planted, expected=_git.UNBORN)
+        planted.unlink()
+
+        # Act
+        found = _git.find_run_values_blob(tmp_path, str(first.version_id))
+
+        # Assert
+        assert found == held
+        assert found[0] == _git.RUN_VALUES_BY_LABEL_FILE
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
+    def test_a_ref_of_the_name_it_had_is_still_read_for_a_network_with_no_dimension(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(False), "v1")
+
+        # Act
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+
+        # Assert
+        assert _git.find_run_values_sha(tmp_path, str(first.version_id)) is not None
+        assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
+
     def test_deleting_the_network_deletes_them(
         self,
         tmp_path: Path,

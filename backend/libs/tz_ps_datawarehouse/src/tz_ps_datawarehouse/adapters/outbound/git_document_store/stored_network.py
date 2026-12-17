@@ -313,10 +313,16 @@ def _validate_mapping(value: Any, subject: str) -> Mapping[str, Any]:
     return value
 
 
+def holds_a_dimension(document: Mapping[str, Any]) -> bool:
+    """``document`` is a stored record, which holds its network under ``network``, or the
+    network document itself."""
+    network = document.get("network")
+    held = network if isinstance(network, Mapping) else document
+    return bool(held.get("dimensions"))
+
+
 def find_run_values_key(payload: Mapping[str, Any]) -> str:
-    network = payload.get("network")
-    dimensions = network.get("dimensions") if isinstance(network, Mapping) else None
-    return RUN_VALUES_BY_LABEL_KEY if dimensions else RUN_VALUES_KEY
+    return RUN_VALUES_BY_LABEL_KEY if holds_a_dimension(payload) else RUN_VALUES_KEY
 
 
 def find_run_values_name(payload: Mapping[str, Any]) -> str | None:

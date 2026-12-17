@@ -893,7 +893,7 @@ This column needs other changes. Each of these reads or writes the columns by na
 An app released before this work reads measures from the file without loading the network. On a network with stochastic scenarios it would add rows across labels. To prevent that, a version with a value dimension names its measures file under a new key of the stored document. It leaves the existing key unset (decision D43). The existing key is already optional: `serialize` in `outbound/git_document_store/stored_network.py` writes it only when a version has a measures file. The older app then finds no measures for the network. The new key is in five places:
 
 - the stored document;
-- the git warehouse. A version there holds its measures as the tree entry `run_values.parquet`, and the measures added after its commit under the ref `refs/tz-ps-warehouse/run-values/<commit>`. A read finds them by those names and not by the key of the stored document. So a version with a value dimension holds them as the tree entry `run_values_by_label.parquet` and under the ref `refs/tz-ps-warehouse/run-values-by-label/<commit>`. A version with no dimension keeps the existing names;
+- the git warehouse. A version there holds its measures as the tree entry `run_values.parquet`, and the measures added after its commit under the ref `refs/tz-ps-warehouse/run-values/<commit>`. A read finds them by those names and not by the key of the stored document. So a version with a value dimension holds them as the tree entry `run_values_by_label.parquet` and under the ref `refs/tz-ps-warehouse/run-values-by-label/<commit>`. A version with no dimension keeps the existing names. A read takes only the names of the version's own kind, so a ref of the existing name on a version with a value dimension is not read;
 - `HandoverKeys`, as an optional key beside `run_values`;
 - the stored run input. WP1 adds a new version of it to `tz_ps_durable_runner` for this key, and does not wait for WP4. Part 4a later extends the stored run input again for the attachments prefix;
 - a column of `runs` in PostgreSQL, beside `input_run_values_key`. This work did not check what the older app's pages show for a solved network with no measures; section 12.1 makes that a gate.
@@ -1255,7 +1255,7 @@ A work package is not complete until each of its gates passes, or the owner acce
 9. The service readers of section 2.8.
 10. Expressions: coordinates in the reference, the check and the lookups.
 11. Expressions: the plan, the SQL and the three binders.
-12. The measures column and its readers. The new measures key in the stored document, `HandoverKeys`, the stored run input and `runs`.
+12. The measures column and its readers. The new measures key in the stored document, the names of the git warehouse, `HandoverKeys` and the stored run input. The column of `runs` is left to the work that makes PostgreSQL keep measures (section 4.2).
 13. Contract and routes for dimensions; the capability; problems.
 14. Contract and routes for `coordinate` on component and series reads.
 15. Contract and routes for `coordinates` on queries.
