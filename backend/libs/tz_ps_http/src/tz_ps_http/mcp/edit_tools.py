@@ -349,7 +349,9 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         no value passes through the call. An attribute ``source`` leaves unset is cleared
         on each target, and a target's series is replaced by the source's constant or
         series. A curve, a ``name`` and an attribute a target's type does not declare are
-        refused, and a refusal writes nothing.
+        refused, and a refusal writes nothing. An entry of ``attributes`` written as
+        ``attribute[dimension=key]`` names a member, the series one label holds of its
+        own, and copies that member alone; a member that holds a constant is refused.
         ``title`` and ``description`` name the version in the history.
         """
         with raise_refusals_as_tool_errors():

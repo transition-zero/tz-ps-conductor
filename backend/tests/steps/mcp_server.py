@@ -16,7 +16,11 @@ from tz_ps_datawarehouse import DuckdbLimits
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_models import ComponentKey, CustomConstraint
 from tz_ps_testing.paths import BACKEND
-from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
+from tz_ps_testing.three_node import (
+    THREE_NODE_TIMESTEPS,
+    VIC_LOAD,
+    build_three_node_components,
+)
 
 from tests.steps.api_client import get, network_url, poll_until_terminal, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
@@ -686,6 +690,121 @@ def _(
     assert len(values) == len(THREE_NODE_TIMESTEPS)
 
 
+@when(
+    parsers.parse(
+        'an MCP client gives network "{network}" of "{project}" the stochastic scenarios '
+        '"{names}" with more load in "{loaded}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str, names: str, loaded: str) -> None:
+    keys = names.split(", ")
+    held = {"project": project, "network": network}
+    _call(
+        mcp_context,
+        "set_dimensions",
+        {
+            **held,
+            "dimensions": [
+                {
+                    "name": "scenario",
+                    "labels": [{"name": key} for key in keys],
+                    "data": {"weight": [1 / len(keys)] * len(keys)},
+                }
+            ],
+        },
+    )
+    read = _call(mcp_context, "get_network", held)
+    [dimension] = read["dimensions"]
+    assert [label["key"] for label in dimension["labels"]] == keys
+    _call(
+        mcp_context,
+        "write_series",
+        {
+            **held,
+            "series": [
+                {
+                    "type": "Load",
+                    "attribute": f"p_set[scenario={loaded}]",
+                    "component": "vic_load",
+                    "values": [value + 10.0 for value in VIC_LOAD],
+                }
+            ],
+        },
+    )
+
+
+@then(
+    parsers.parse(
+        'an MCP read of the results of network "{network}" of "{project}" that names no '
+        "stochastic scenario is refused"
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    held = {"project": project, "network": network}
+    version = mcp_context.run["output_version_id"]
+    for tool, arguments in (
+        ("get_results_summary", {}),
+        (
+            "read_output_series",
+            {
+                "version_id": version,
+                "component_type": "Load",
+                "attribute": "p",
+                "component_names": ["vic_load"],
+            },
+        ),
+        (
+            "show_chart",
+            {"expression": "Load.p", "chart_type": "column", "group_by": ["component"]},
+        ),
+    ):
+        result = _call_tool(mcp_context, tool, {**held, **arguments})
+        assert result.is_error, tool
+        [block] = result.content
+        assert isinstance(block, TextContent)
+        assert "the dimension 'scenario'" in block.text, block.text
+
+
+@then(
+    parsers.parse(
+        'the MCP results of network "{network}" of "{project}" differ between the stochastic '
+        'scenarios "{first}" and "{second}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str, first: str, second: str) -> None:
+    held = {"project": project, "network": network}
+    version = mcp_context.run["output_version_id"]
+
+    def read_load(key: str) -> list[float]:
+        coordinates = {"scenario": key}
+        summary = _call(
+            mcp_context,
+            "get_results_summary",
+            {**held, "group": "Load", "coordinates": coordinates},
+        )
+        assert summary["version_id"] == version
+        [group] = summary["groups"]
+        row = next(row for row in group["rows"] if row["name"] == "vic_load")
+        assert row["series_lengths"]["p"] == len(THREE_NODE_TIMESTEPS), row
+        page = _call(
+            mcp_context,
+            "read_output_series",
+            {
+                **held,
+                "version_id": version,
+                "component_type": "Load",
+                "attribute": "p",
+                "component_names": ["vic_load"],
+                "coordinates": coordinates,
+            },
+        )
+        values: list[float] = page["values"]["vic_load"]
+        return values
+
+    assert read_load(first) == pytest.approx(list(VIC_LOAD))
+    assert read_load(second) == pytest.approx([value + 10.0 for value in VIC_LOAD])
+
+
 @then("the MCP export folder holds that file and no other")
 def _(mcp_context: McpContext) -> None:
     exported = mcp_context.answer
@@ -804,6 +923,7 @@ _WRITES = frozenset(
         "write_series",
         "update_constraints",
         "slice_timesteps",
+        "set_dimensions",
         "rename_network",
         "delete_network",
     }

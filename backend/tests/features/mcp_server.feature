@@ -8,7 +8,7 @@ Feature: Reading and building networks through the MCP server
 
   Scenario: An AI client finds every tool, and the read tools change nothing
     When an MCP client lists the tools
-    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, rename_network, restore_version, set_timesteps, show_chart, show_map, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
+    Then the MCP tools are "add_components, cancel_run, compare_versions, copy_component_values, copy_network, create_network, create_project, export_results, export_series, get_export, get_import, get_network, get_results_summary, get_run, import_network_file, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, remove_components, remove_labels, rename_network, restore_version, set_dimensions, set_timesteps, show_chart, show_map, slice_timesteps, solve_network, summarise_series, update_components, update_constraints, write_series"
     And the MCP tools "compare_versions, get_import, get_network, get_results_summary, get_run, list_components, list_constraints, list_networks, list_projects, list_runs, list_versions, read_constraint_cells, read_input_series, read_output_series, read_timesteps, show_chart, show_map, summarise_series" are read-only and publish their output shape
 
   Scenario: An AI client lists the projects a modeller keeps
@@ -107,6 +107,14 @@ Feature: Reading and building networks through the MCP server
     And an MCP client calls "get_results_summary" for network "grid" of "aus"
     Then the MCP summary names the version the run wrote, and holds an objective
     And the MCP output "p" of generator "sa_solar" of network "grid" of "aus" reads whole in pages of 2 timesteps
+
+  Scenario: An AI client reads the results of each stochastic scenario of a solve
+    When an MCP client builds the three-node network "grid" in project "aus"
+    And an MCP client gives network "grid" of "aus" the stochastic scenarios "low, high" with more load in "high"
+    And an MCP client solves network "grid" of "aus" and waits for the run
+    Then the MCP run has succeeded and wrote a version of network "grid" of "aus" that holds results
+    And an MCP read of the results of network "grid" of "aus" that names no stochastic scenario is refused
+    And the MCP results of network "grid" of "aus" differ between the stochastic scenarios "low" and "high"
 
   Scenario: An AI client exports a solved version into the export folder
     When an MCP client builds the three-node network "grid" in project "aus"

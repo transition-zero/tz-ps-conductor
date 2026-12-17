@@ -176,6 +176,24 @@ class ConstraintRowsNotFoundError(McpError):
         )
 
 
+class LabelNamedTwiceError(McpError):
+    def __init__(self, attribute: str, dimension: str) -> None:
+        super().__init__(
+            f"{attribute!r} names a label of the dimension {dimension!r}, which a coordinate "
+            "names too; name the label in one of the two"
+        )
+
+
+class ChartOfResultByLabelError(McpError):
+    def __init__(self, expression: str, dimension: str) -> None:
+        super().__init__(
+            f"the formula {expression!r} reads a result, and the network holds the dimension "
+            f"{dimension!r}, so it holds each result once for each label; show_chart takes "
+            "no coordinates, so it cannot read one. Read the results of one label with "
+            "get_results_summary and read_output_series, which take coordinates"
+        )
+
+
 class NotAnOutputError(McpError):
     def __init__(self, declared: ComponentType, attribute: str) -> None:
         outputs = sorted(

@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, NoReturn, TypedDict, TypeVar, override
+from typing import Annotated, Any, NoReturn, TypedDict, TypeVar, override
 
 import anyio
 from fastapi import Request
@@ -13,7 +13,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 from mcp.types import CallToolResult, InputRequiredResult, TextContent, ToolAnnotations
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     EmptyIdempotencyKeyError,
@@ -29,6 +29,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId, VersionInfo
+from tz_ps_models.attribute_names import find_member_name
 from tz_ps_ports import NetworkLoadError
 from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
@@ -44,6 +45,7 @@ from tz_ps_conductor.errors import ComponentEditRefusedError
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
 from tz_ps_http.mcp.errors import (
+    LabelNamedTwiceError,
     McpError,
     ResponseTooLargeError,
     StaleVersionError,
@@ -77,6 +79,16 @@ _NAMED_SERIES_REFUSALS = 10
 _VALUE_ERROR_PREFIX = "Value error, "
 
 _Read = TypeVar("_Read")
+
+Coordinates = Annotated[
+    dict[str, str] | None,
+    Field(
+        description=(
+            'One label of each dimension: {"scenario": "high"} is the stochastic scenario '
+            "whose key is high. get_network answers the keys."
+        )
+    ),
+]
 
 _REFUSALS = (
     McpError,
@@ -244,6 +256,19 @@ def validate_current_version(owner: Project, network: str, expected: str) -> Ver
 
 def as_version_id(version_id: str | None) -> VersionId | None:
     return None if version_id is None else VersionId(version_id)
+
+
+def validate_one_label_for_each_dimension(
+    attributes: Iterable[str], coordinates: Mapping[str, str]
+) -> None:
+    """Refuses an attribute that names a label of a dimension ``coordinates`` names too:
+    the read would otherwise look for a member of that member and answer nothing."""
+    for attribute in attributes:
+        member = find_member_name(attribute)
+        named = [] if member is None else [name for name, _ in member.coordinates]
+        twice = next((name for name in named if name in coordinates), None)
+        if twice is not None:
+            raise LabelNamedTwiceError(attribute, twice)
 
 
 def get_declared_type(spellings: ComponentTypeSpellings, type_name: str) -> ComponentType:

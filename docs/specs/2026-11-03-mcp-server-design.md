@@ -399,6 +399,33 @@ The owner chose each shape on 2026-12-08.
 - `tz_ps_http/tests/test_read_sizes.py` holds each of these answers to
   `DEFAULT_MAX_RESPONSE_BYTES` on a network of 8,760 timesteps and 240 generators.
 
+### Dimensions and labels
+
+#3492 gives the tools the dimensions of
+`docs/specs/2026-12-15-dimensions-and-carried-data-design.md`, section 6.6.
+
+- `get_network` answers `dimensions`: each dimension's name, its labels as a key and a
+  name, and its data. A network that holds none answers no `dimensions`.
+- `list_components`, `summarise_series`, `get_results_summary` and `read_output_series`
+  take `coordinates`, a map from a dimension's name to the key of one of its labels. The
+  answer then names each attribute by its own name and holds the value it takes at those
+  labels. `list_components` also answers `members`: for each attribute that a label's own
+  value answers, the components it answers for.
+- `list_components` and `summarise_series` with no `coordinates` answer what the network
+  stores, a member under its name `attribute[dimension=key]`.
+- `get_results_summary` refuses a read of a network that holds a dimension unless
+  `coordinates` name one label of each, because such a network holds each result once for
+  each label. `read_output_series` refuses a plain output attribute in the same way, and
+  still reads a member named in full.
+- `show_chart` takes no coordinates, because `ValueQuery` holds none. It refuses a formula
+  that reads a result of a network that holds a dimension.
+- An unknown dimension or label is a tool error that names it.
+- `write_series` and `copy_component_values` take a member's name as an attribute.
+- `set_dimensions` replaces the dimensions through `Project.update_dimensions_from_edit`
+  and removes no label. `remove_labels` removes labels of one dimension and each member
+  that names one, and answers how many members each label held.
+- With these tools `tools/list` holds 119,735 bytes of its 120,000.
+
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it
 changes it. A tool that creates a project or a network takes none. A write checks the
@@ -410,15 +437,16 @@ the removals, the restore and the edits that replace values.
 
 Each tool that saves a version of a network that exists takes an optional `title` and
 `description` (#3178): `add_components`, `update_components`, `remove_components`,
-`write_series`, `set_timesteps`, `slice_timesteps`, `update_constraints` and
-`copy_component_values`. A `title` is one line, as a route's is. Without one the version
+`write_series`, `set_timesteps`, `slice_timesteps`, `update_constraints`,
+`copy_component_values`, `set_dimensions` and `remove_labels`. A `title` is one line, as a route's is. Without one the version
 takes the tool's general title, such as `update 3 component(s)`, and without a
 `description` it takes the request note. The instructions tell the agent to give a title
 that says what the change does.
 
 The instructions name the tools that discard data and tell the agent to say what a call
 discards and to confirm with the user first (#3187): `remove_components`,
-`set_timesteps` and `slice_timesteps` drop data the next version does not hold, and
+`remove_labels`, `set_timesteps` and `slice_timesteps` drop data the next version does
+not hold, and
 `restore_version` replaces the current inputs. Each carries `destructiveHint`.
 
 A solve that fails, or that finds no solution, saves a version too, and that version

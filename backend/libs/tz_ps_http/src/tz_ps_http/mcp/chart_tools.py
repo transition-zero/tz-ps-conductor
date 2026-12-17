@@ -37,9 +37,9 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_read_budget
 from tz_ps_conductor.errors import QueryTooLargeError
-from tz_ps_conductor.value_queries import PlannedValues
+from tz_ps_conductor.value_queries import PlannedRead, PlannedValues
 from tz_ps_http import schemas
-from tz_ps_http.mcp.errors import McpError
+from tz_ps_http.mcp.errors import ChartOfResultByLabelError, McpError
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     ResponseCap,
@@ -179,6 +179,12 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         ``version_id`` omitted reads the current version; a result needs a solved
         version, which get_results_summary names. Tell the user each of ``notes``.
 
+        This tool takes no coordinates. A formula that reads a result of a network that
+        holds a dimension, such as stochastic scenarios, is refused, because a network
+        that holds a dimension holds each result once for each label: read one label's
+        results with get_results_summary and read_output_series. An input charts the
+        value stored under the attribute's own name.
+
         One call draws one chart, in the chat at the place of the call. For each chart,
         write the text that introduces it, make the call, then explain what it shows.
         Make each call on its own, never in a batch or a script, and never make every
@@ -217,6 +223,11 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
             )
             version = record.version.version_id
             planned = owner.read_value_plan(network, query, version_id=version)
+            if record.dimensions and any(
+                isinstance(formula.planned, PlannedRead) and formula.planned.has_result_reference
+                for formula in planned.formulas
+            ):
+                raise ChartOfResultByLabelError(expression, record.dimensions[0].name)
             if query.time.bucket_starts is None:
                 return _ChartPlan(owner, record, planned)
             every_timestep = replace(
