@@ -40,7 +40,8 @@ class DimensionsEdit:
 
     ``removed_labels`` names each label the caller removes on purpose. A label the network
     holds and ``dimensions`` leaves out must be among them, so a caller that read an older
-    version cannot remove a label it never saw. One the network does not hold is ignored.
+    version cannot remove a label it never saw. One that the network does not hold and the
+    edit does not send is ignored. One the edit also sends is refused, held or not.
     """
 
     dimensions: tuple[DimensionEdit, ...]

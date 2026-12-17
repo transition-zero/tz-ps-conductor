@@ -44,6 +44,8 @@ def _assert_equal(held: object, wanted: object) -> None:
         assert sorted(held) == sorted(wanted), held
         for key, wanted_item in wanted.items():
             _assert_equal(held[key], wanted_item)
+    elif isinstance(wanted, bool):
+        assert held is wanted, held
     elif _is_numeric(wanted):
         assert type(held) is type(wanted), held
         assert held == pytest.approx(wanted, rel=1e-9, abs=1e-9)

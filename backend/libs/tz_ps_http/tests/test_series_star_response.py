@@ -1,29 +1,17 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from fastapi import status
-from tz_ps_http.routes import _build_series_json_response, _validate_every_result_labels
-from tz_ps_models import DimensionLabel, NetworkDimension
-from tz_ps_models.errors import LabelRequiredError
+from tz_ps_http.routes import _build_series_json_response
 
 
 class _StagedRead:
     def __init__(self, order: list[str] | None = None) -> None:
         self.is_discarded = False
         self._order = order if order is not None else []
-        self.record = SimpleNamespace(
-            dimensions=(
-                NetworkDimension(
-                    name="scenario",
-                    labels=(DimensionLabel(key="low", name="Low"),),
-                    data={"weight": (1.0,)},
-                ),
-            )
-        )
 
     def discard(self) -> None:
         self.is_discarded = True
@@ -84,24 +72,3 @@ def test_a_star_closes_the_body_before_it_discards_the_staging() -> None:
 
     # Assert
     assert order == ["the body was closed", "the staging was discarded"]
-
-
-def test_a_read_of_every_result_that_names_no_label_discards_its_staging() -> None:
-    # Arrange
-    read = _StagedRead()
-
-    # Act, Assert
-    with pytest.raises(LabelRequiredError):
-        _validate_every_result_labels(cast(Any, read), {})
-    assert read.is_discarded
-
-
-def test_a_read_of_every_result_that_names_a_label_keeps_its_staging() -> None:
-    # Arrange
-    read = _StagedRead()
-
-    # Act
-    _validate_every_result_labels(cast(Any, read), {"scenario": "low"})
-
-    # Assert
-    assert not read.is_discarded

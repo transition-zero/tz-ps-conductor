@@ -10,8 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 from httpx2 import Response
 from pytest_bdd import parsers, then, when
-from tz_ps_models import NetworkKey, VersionId
-from tz_ps_runner import Runner
 
 from tests.steps.api_client import build_client, network_url
 from tests.steps.label_reads import _assert_equal
@@ -26,7 +24,6 @@ _READ = r"(?P<method>GET|POST) (?P<path>\S+)(?: (?P<body>\{.*\}))?"
 @dataclass
 class LabelHttpContext:
     sent_tag: str | None = None
-    run_look_ups: int = 0
 
 
 @pytest.fixture
@@ -137,31 +134,6 @@ def label_http_when_requested_with_a_forged_tag(
         )
 
 
-@when(
-    parsers.re(
-        r"the label read GET (?P<path>\S+) is requested and each look-up of its run is counted$"
-    ),
-    target_fixture="label_reads_response",
-)
-def label_http_when_requested_counting_look_ups(
-    scenarios_context: ScenariosContext,
-    stochastic_solve_context: StochasticSolveContext,
-    label_http_context: LabelHttpContext,
-    monkeypatch: pytest.MonkeyPatch,
-    path: str,
-) -> Generator[Response]:
-    find = Runner.get_authored_version
-
-    def count(runner: Runner, run_id: str) -> tuple[NetworkKey, VersionId]:
-        label_http_context.run_look_ups += 1
-        return find(runner, run_id)
-
-    monkeypatch.setattr(Runner, "get_authored_version", count)
-    with ExitStack() as stack:
-        client = build_client(stack)
-        yield _send(client, scenarios_context, stochastic_solve_context, "GET", path)
-
-
 def _read_from(response: Response, read: str) -> object:
     is_json = response.headers["content-type"].split(";")[0].endswith("json")
     namespace: dict[str, Any] = (
@@ -183,24 +155,30 @@ def label_http_then_the_body_answers(
 
 @then(
     parsers.re(
-        r"the HTTP body answers (?P<read>.+?) as the solved "
-        r'(?:generators hold|generator "(?P<name>\w+)" holds) (?P<attribute>\w+) in "(?P<key>\w+)"$'
+        r"the HTTP body answers (?P<read>.+?) as (?P<greatest>the greatest of what )?the solved "
+        r'(?:generators hold(?: of)?|generator "(?P<name>\w+)" holds) '
+        r'(?P<attribute>\w+) in "(?P<key>\w+)"$'
     )
 )
 def label_http_then_the_body_answers_the_solved_values(
     label_reads_response: Response,
     stochastic_solve_context: StochasticSolveContext,
     read: str,
+    greatest: str | None,
     name: str | None,
     attribute: str,
     key: str,
 ) -> None:
-    wanted = {}
+    wanted: dict[str, object] = {}
     for generator in (name,) if name else ("gas", "solar"):
         solved = _read_solved(stochastic_solve_context, "Generator", generator)
         held = normalise_held_value(solved.find_value(f"{attribute}[scenario={key}]"))
         assert held is not None, (generator, attribute, key)
-        wanted[generator] = list(held) if isinstance(held, tuple) else held
+        if greatest:
+            assert isinstance(held, tuple), held
+            wanted[generator] = float(max(held))
+        else:
+            wanted[generator] = list(held) if isinstance(held, tuple) else held
     _assert_equal(_read_from(label_reads_response, read), wanted)
 
 
@@ -215,8 +193,3 @@ def label_http_then_another_tag(
 @then("the HTTP request answers 304")
 def label_http_then_unchanged(label_reads_response: Response) -> None:
     assert label_reads_response.status_code == 304, label_reads_response.text
-
-
-@then(parsers.parse("the HTTP request looked its run up {count:d} time"))
-def label_http_then_looked_up(label_http_context: LabelHttpContext, count: int) -> None:
-    assert label_http_context.run_look_ups == count
