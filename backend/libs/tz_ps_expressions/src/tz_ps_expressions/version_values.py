@@ -201,10 +201,10 @@ class VersionValues:
             for reference in iterate_references(part):
                 if not isinstance(reference, Quantity):
                     continue
-                if self._reads_a_result(reference):
+                if self._is_a_result_read(reference):
                     raise _build_unlabelled_error(unnamed, reference.position, reference.end)
 
-    def _reads_a_result(self, reference: Quantity) -> bool:
+    def _is_a_result_read(self, reference: Quantity) -> bool:
         """Whether the solve wrote what ``reference`` reads. A variable reads its solved
         value where these values hold results, and its input where they hide them."""
         owner = reference.component_type
