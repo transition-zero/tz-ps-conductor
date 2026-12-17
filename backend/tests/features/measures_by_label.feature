@@ -158,6 +158,15 @@ Feature: Measures of one label
     When the scenarios network is solved
     Then the stored figure "curtailment" of the scenarios network holds 8.5
 
+  Scenario: A figure that reads results holds no number once its network gains stochastic scenarios
+    Given the gas price network "plain" with no stochastic scenarios
+    And the scenarios network is solved
+    And the current version holds the stored figure "curtailment" as 8.5
+    When the solved network gains the stochastic scenarios "low" and "high"
+    Then the stored figure "curtailment" of the current version holds no number
+    And the stored figure "co2_emissions" of the current version holds no number
+    And the stored figure "installed_generator_capacity_by_carrier" of the current version holds a number
+
   Scenario Outline: A derived value that reads a measure of a network with no dimension answers as before
     Given the gas price network "plain" with no stochastic scenarios
     And the scenarios network is solved

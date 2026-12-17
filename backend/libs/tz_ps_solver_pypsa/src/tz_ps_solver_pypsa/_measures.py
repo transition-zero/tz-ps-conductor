@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping
 from functools import partial
-from typing import NamedTuple, cast, overload
+from typing import Any, NamedTuple, cast, overload
 
 import numpy as np
 import pandas as pd
@@ -213,8 +213,11 @@ def _read_costed_components(network: pypsa.Network, cost_type: str) -> pd.MultiI
 
 def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
     """``prices`` groups by bus only, so each bus gets the index of the other totals."""
-    prices = network.statistics.prices(weighting="load", round=0).dropna()
-    by_scenario = prices.index.nlevels > 1
+    by_scenario = network.has_scenarios
+    if by_scenario:
+        prices = _calculate_scenario_prices(network)
+    else:
+        prices = network.statistics.prices(weighting="load", round=0).dropna()
     buses = (prices.index.get_level_values(_NAME) if by_scenario else prices.index).astype(str)
     arrays = [[_BUS_TYPE] * len(buses), buses, buses]
     levels = [_COMPONENT, _NAME, _BUS]
@@ -223,6 +226,18 @@ def _read_load_weighted_prices(network: pypsa.Network) -> pd.Series:
         levels.insert(0, SCENARIO)
     index = pd.MultiIndex.from_arrays(arrays, names=levels)
     return pd.Series(prices.to_numpy(dtype=np.float64), index=index)
+
+
+def _calculate_scenario_prices(network: pypsa.Network) -> Any:
+    """PyPSA's own calculation, with the withdrawal kept apart for each scenario. PyPSA
+    1.4.0 adds the withdrawal of every scenario together by bus, finds no column of a
+    scenario's bus under that name, and so weights each of its prices by 1."""
+    prices = network.c.buses.dynamic.marginal_price
+    withdrawn = network.statistics.withdrawal(groupby=_BUS, nice_names=False, groupby_time=False)
+    weights = withdrawn.groupby([SCENARIO, _BUS]).sum().T
+    weights = weights.reindex(prices.columns, axis=1, fill_value=1)
+    steps = network.snapshot_weightings.objective
+    return ((steps @ (weights * prices)) / (steps @ weights)).dropna()
 
 
 def _build_contributions(

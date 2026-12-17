@@ -22,7 +22,7 @@ from tz_ps_runner import HandoverSpace, LocalProcessSolver
 
 from tests.steps.api_client import build_client, use_storage
 from tests.steps.label_reads_over_http import _build_url
-from tests.steps.network_dimensions import ScenariosContext, _network_of
+from tests.steps.network_dimensions import ScenariosContext, _build_scenarios, _network_of
 from tests.steps.pypsa_stochastic_solve import (
     _TIMESTEPS,
     StochasticSolveContext,
@@ -30,7 +30,7 @@ from tests.steps.pypsa_stochastic_solve import (
     _run_of,
     _solve,
 )
-from tz_ps_conductor import Network
+from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import (
     get_config,
     get_measures_retry_token,
@@ -506,3 +506,47 @@ def label_measures_then_a_figure_holds(
 ) -> None:
     held = _find_figure(stochastic_solve_context, name).value
     assert held == pytest.approx(value, rel=_TOLERANCE)
+
+
+@when(parsers.parse('the solved network gains the stochastic scenarios "{low}" and "{high}"'))
+def label_measures_when_the_network_gains_scenarios(
+    scenarios_context: ScenariosContext, low: str, high: str
+) -> None:
+    Project.get(scenarios_context.project_name).update_dimensions(
+        _network_of(scenarios_context).name,
+        _build_scenarios(low=(low, 0.5), high=(high, 0.5)),
+        title="Declare stochastic scenarios",
+    )
+
+
+def _find_current_figure(
+    context: ScenariosContext, name: str, *, holds_a_dimension: bool = True
+) -> StoredFigure | None:
+    record = Project.get(context.project_name).get_network_record(_network_of(context).name)
+    assert bool(record.dimensions) is holds_a_dimension, record
+    return find_stored_figure(str((record.metadata or {}).get(build_figure_key(name))))
+
+
+@given(parsers.parse('the current version holds the stored figure "{name}" as {value:g}'))
+def label_measures_given_the_current_figure(
+    scenarios_context: ScenariosContext, name: str, value: float
+) -> None:
+    stored = _find_current_figure(scenarios_context, name, holds_a_dimension=False)
+    assert stored is not None
+    assert stored.value == pytest.approx(value, rel=_TOLERANCE)
+
+
+@then(parsers.parse('the stored figure "{name}" of the current version holds no number'))
+def label_measures_then_the_current_figure_holds_no_number(
+    scenarios_context: ScenariosContext, name: str
+) -> None:
+    stored = _find_current_figure(scenarios_context, name)
+    assert stored is None or stored.value is None, stored
+
+
+@then(parsers.parse('the stored figure "{name}" of the current version holds a number'))
+def label_measures_then_the_current_figure_holds_a_number(
+    scenarios_context: ScenariosContext, name: str
+) -> None:
+    stored = _find_current_figure(scenarios_context, name)
+    assert stored is not None and stored.value is not None, stored

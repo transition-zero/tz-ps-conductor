@@ -510,3 +510,71 @@ def test_measures_of_a_stochastic_version_are_written_for_each_scenario() -> Non
             "SELECT DISTINCT coordinates FROM read_parquet('handover://run_values') ORDER BY ALL"
         ).fetchall()
     assert rows == [("scenario=high",), ("scenario=low",)]
+
+
+def _priced_network() -> NetworkModel:
+    """One bus with 5 MW at a cost of 10 and 100 MW at a cost of 100, so its price is 10 at
+    the first timestep and 100 at the second in both stochastic scenarios. PyPSA holds
+    each price times the scenario's weight of 0.5. The load is 1 then 9 in ``low`` and 4
+    then 8 in ``high``."""
+    model = NetworkModel.model_validate(
+        {
+            "name": "priced",
+            "framework_name": FRAMEWORK_NAME,
+            "timesteps": ("t0", "t1"),
+            "components": [
+                {"component_type": "Bus", "name": "b"},
+                {"component_type": "Load", "name": "demand", "bus": "b", "p_set": (1.0, 9.0)},
+                {
+                    "component_type": "Generator",
+                    "name": "cheap",
+                    "bus": "b",
+                    "p_nom": 5.0,
+                    "marginal_cost": 10.0,
+                },
+                {
+                    "component_type": "Generator",
+                    "name": "dear",
+                    "bus": "b",
+                    "p_nom": 100.0,
+                    "marginal_cost": 100.0,
+                },
+            ],
+        }
+    )
+    model.set_dimensions(
+        [
+            NetworkDimension(
+                name="scenario",
+                labels=(
+                    DimensionLabel(key="low", name="Low"),
+                    DimensionLabel(key="high", name="High"),
+                ),
+                data={"weight": (0.5, 0.5)},
+            )
+        ]
+    )
+    demand = model.find_component(ComponentKey(name="demand", component_type="Load"))
+    assert demand is not None
+    demand.set_parameter(
+        Parameter(
+            attribute="p_set[scenario=high]",
+            value_kind=ValueKind.SERIES,
+            values=(4.0, 8.0),
+        ),
+        check_capability=False,
+    )
+    return model
+
+
+def test_a_load_weighted_price_weights_by_the_load_of_its_own_stochastic_scenario() -> None:
+    # Act
+    solved = _solve(_priced_network(), keeps_run_values=True)
+
+    # Assert
+    with open_connection(solved, None) as connection:
+        rows = connection.execute(
+            "SELECT coordinates, value FROM read_parquet('handover://run_values') "
+            "WHERE name = 'load_weighted_price'"
+        ).fetchall()
+    assert dict(rows) == pytest.approx({"scenario=low": 455 / 10, "scenario=high": 420 / 12})
