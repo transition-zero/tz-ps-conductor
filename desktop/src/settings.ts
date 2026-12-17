@@ -47,13 +47,10 @@ export interface DesktopSettings {
 	readonly desktopLog: string;
 }
 
-/** What the backend needs to send MCP usage events: the app token the build carries, and
- * the user's usage-data choice, which `isOn` reads again at each launch. */
 export interface UsageEvents {
-	/** The token the release workflow stamps into the packaged `package.json`, which
-	 * `readUserpilotToken` reads. A local, pull request or nightly build has none. */
 	readonly token: string | undefined;
-	isOn(): boolean;
+	/** The choice this launch sends under, taken once for each launch. */
+	takeChoice(): boolean;
 }
 
 export interface Installation {
@@ -146,18 +143,16 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
-	// A choice of no removes both variables, so a value the launching shell set cannot
-	// send events the user refused. A build with no token of its own leaves the
-	// environment alone, so these can be set by hand to try them.
+	// The choice governs whatever the build carries: a no removes both variables, so a
+	// value the launching shell set cannot send events the user refused, and a yes adds
+	// them only from a stamped token. A build with no stamped token therefore sends only
+	// what the shell set, which is how these are tried by hand.
 	const withUsageEvents = (launchEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
 		if (usageEvents === undefined) {
 			return launchEnv;
 		}
-		if (!usageEvents.isOn()) {
-			const refused = { ...launchEnv };
-			delete refused[USAGE_EVENTS_VARIABLE];
-			delete refused[USAGE_APP_TOKEN_VARIABLE];
-			return refused;
+		if (!usageEvents.takeChoice()) {
+			return withoutUsageVariables(launchEnv, installation.platform);
 		}
 		return usageEvents.token === undefined
 			? launchEnv
@@ -198,6 +193,26 @@ export function readSettings(
 			);
 		},
 	};
+}
+
+/** Windows environment names ignore case, and Python upper-cases them, so a name the shell
+ * spelled in any case would otherwise survive the user's no. */
+function withoutUsageVariables(
+	launchEnv: NodeJS.ProcessEnv,
+	platform: NodeJS.Platform,
+): NodeJS.ProcessEnv {
+	const refused = { ...launchEnv };
+	const names = [USAGE_EVENTS_VARIABLE, USAGE_APP_TOKEN_VARIABLE];
+	for (const name of Object.keys(refused)) {
+		const matches =
+			platform === "win32"
+				? names.some((usage) => usage.toUpperCase() === name.toUpperCase())
+				: names.includes(name);
+		if (matches) {
+			delete refused[name];
+		}
+	}
+	return refused;
 }
 
 /** What runs `tz-ps-conductor`, with the arguments that come before its subcommand:

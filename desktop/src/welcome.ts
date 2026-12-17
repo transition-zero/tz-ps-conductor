@@ -66,7 +66,10 @@ export interface WelcomeOptions {
 		"view" | "save" | "saveNow" | "saveWhenFinished" | "addGurobi"
 	>;
 	readonly preferences: Pick<Preferences, "welcomeShown">;
-	readonly productTips: Pick<ProductTips, "hasToken" | "isOn" | "choose">;
+	readonly productTips: Pick<
+		ProductTips,
+		"hasToken" | "isOn" | "choose" | "stageForLaunch" | "dropStagedForLaunch"
+	>;
 	readonly home: string;
 	/** A native message box; resolves the index of the button pressed. */
 	ask(options: MessageBoxOptions): Promise<number>;
@@ -268,24 +271,21 @@ export class Welcome {
 		}
 		let result: WelcomeApply;
 		let replaced: boolean;
-		// Before the save, because the backend reads the choice as the restart launches it.
-		const usageBefore = this.#chooseUsageData();
-		const putUsageBack = () => {
-			if (usageBefore !== undefined) {
-				try {
-					this.#options.productTips.choose(usageBefore);
-				} catch {}
-			}
-		};
+		// Staged and not kept: the restart's launch reads it, so an apply that rolls back
+		// leaves the saved choice for the backend its rollback starts.
+		const { usageData } = this.#staged;
+		if (usageData !== undefined) {
+			this.#options.productTips.stageForLaunch(usageData);
+		}
 		try {
 			preferences.welcomeShown = true;
 			({ result, replaced } = await this.#save(settings));
 		} catch (error) {
+			this.#options.productTips.dropStagedForLaunch();
 			try {
 				// Resets in memory even when the file cannot be written.
 				preferences.welcomeShown = false;
 			} catch {}
-			putUsageBack();
 			throw error;
 		}
 		if (
@@ -293,9 +293,10 @@ export class Welcome {
 			result.outcome === "waiting" ||
 			result.outcome === "stopped"
 		) {
+			this.#chooseUsageData();
 			this.#staged = {};
 		} else {
-			putUsageBack();
+			this.#options.productTips.dropStagedForLaunch();
 			try {
 				preferences.welcomeShown = false;
 			} catch {}
@@ -311,25 +312,11 @@ export class Welcome {
 		return result;
 	}
 
-	/** Answers the choice as it was, for a failed apply to put back. The backend reads the
-	 * choice from its environment as it launches, so an apply that restarts it must
-	 * commit the choice first. */
-	#chooseUsageData(): boolean | undefined {
+	#chooseUsageData(): void {
 		const { usageData } = this.#staged;
-		if (usageData === undefined) {
-			return undefined;
-		}
-		const before = this.#options.productTips.isOn;
-		try {
+		if (usageData !== undefined) {
 			this.#options.productTips.choose(usageData);
-		} catch (error) {
-			// Taken in memory before the write failed, so it goes back as `welcomeShown` does.
-			try {
-				this.#options.productTips.choose(before);
-			} catch {}
-			throw error;
 		}
-		return before === usageData ? undefined : before;
 	}
 
 	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when

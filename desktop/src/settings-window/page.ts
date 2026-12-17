@@ -76,7 +76,7 @@ let shownLevel = "";
 let shownLogFile = true;
 let shownUsage = false;
 let shownProductTips = true;
-let hasUsageToken = false;
+let canSendUsageEvents = false;
 let shownAttempts = "";
 let shownBackoff = "";
 let shownBackoffRate = "";
@@ -661,7 +661,7 @@ async function load(): Promise<void> {
 	usage.checked = shownUsage;
 	shownProductTips = view.productTips;
 	productTips.checked = shownProductTips;
-	hasUsageToken = view.hasUsageToken;
+	canSendUsageEvents = view.canSendUsageEvents;
 	shownEndpoint = settings["telemetry.endpoint"] ?? "";
 	endpoint.value = shownEndpoint;
 	shownAiClients = settings["mcp.enabled"] === true;
@@ -687,13 +687,17 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 	let result: SaveResult;
 	try {
 		if (productTips.checked !== shownProductTips) {
-			await bridge.setProductTips(productTips.checked);
-			shownProductTips = productTips.checked;
-			// A build with a token needs the restart an empty save runs: the backend reads
-			// the choice from its environment as it launches.
-			if (!hasUsageToken && Object.keys(changes()).length === 0) {
-				window.close();
-				return;
+			if (canSendUsageEvents) {
+				// The backend reads the choice as it launches, so the save's restart is what
+				// applies it, and the save keeps the choice only once it restarts.
+				await bridge.stageProductTips(productTips.checked);
+			} else {
+				await bridge.setProductTips(productTips.checked);
+				shownProductTips = productTips.checked;
+				if (Object.keys(changes()).length === 0) {
+					window.close();
+					return;
+				}
 			}
 		}
 		result =

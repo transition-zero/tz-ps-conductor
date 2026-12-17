@@ -29,6 +29,14 @@ export function isSettingsPage(url: string): boolean {
 	}
 }
 
+/** The outcomes that leave the backend starting on the staged choice, or starting on it
+ * once the solves finish. */
+const KEPT_BY: ReadonlySet<SaveResult["outcome"]> = new Set([
+	"applied",
+	"waiting",
+	"stopped",
+]);
+
 /** The one Settings window. Its IPC answers only its own page. */
 export class SettingsWindow {
 	readonly #icon: string | undefined;
@@ -38,7 +46,11 @@ export class SettingsWindow {
 
 	constructor(
 		controller: SettingsController,
-		productTips: Pick<ProductTips, "isOn" | "choose" | "hasToken">,
+		productTips: Pick<
+			ProductTips,
+			"isOn" | "choose" | "stageForLaunch" | "dropStagedForLaunch"
+		>,
+		canSendUsageEvents: boolean,
 		logDirectory: () => string,
 		icon?: string,
 	) {
@@ -56,7 +68,7 @@ export class SettingsWindow {
 			fromPage(async () => ({
 				...(await controller.view()),
 				productTips: productTips.isOn,
-				hasUsageToken: productTips.hasToken,
+				canSendUsageEvents,
 			})),
 		);
 		ipcMain.handle(
@@ -67,6 +79,30 @@ export class SettingsWindow {
 				}
 			}),
 		);
+		let stagedTips: boolean | undefined;
+		ipcMain.handle(
+			"settings:stage-product-tips",
+			fromPage((on) => {
+				if (typeof on === "boolean") {
+					stagedTips = on;
+					productTips.stageForLaunch(on);
+				}
+			}),
+		);
+		// The restart the save runs is what gives the backend the staged choice, so a save
+		// that does not restart must leave the saved choice as it was.
+		const keepStagedTips = (result: SaveResult): SaveResult => {
+			if (stagedTips === undefined) {
+				return result;
+			}
+			if (KEPT_BY.has(result.outcome)) {
+				productTips.choose(stagedTips);
+			} else {
+				productTips.dropStagedForLaunch();
+			}
+			stagedTips = undefined;
+			return result;
+		};
 		ipcMain.handle(
 			"settings:check",
 			fromPage((changes) =>
@@ -75,18 +111,26 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:save",
-			fromPage((changes) => controller.save(changes as Partial<OwnedSettings>)),
+			fromPage(async (changes) =>
+				keepStagedTips(
+					await controller.save(changes as Partial<OwnedSettings>),
+				),
+			),
 		);
 		ipcMain.handle(
 			"settings:save-now",
-			fromPage((changes) =>
-				controller.saveNow(changes as Partial<OwnedSettings>),
+			fromPage(async (changes) =>
+				keepStagedTips(
+					await controller.saveNow(changes as Partial<OwnedSettings>),
+				),
 			),
 		);
 		ipcMain.handle(
 			"settings:save-when-finished",
-			fromPage((changes) =>
-				controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+			fromPage(async (changes) =>
+				keepStagedTips(
+					await controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+				),
 			),
 		);
 		ipcMain.handle(

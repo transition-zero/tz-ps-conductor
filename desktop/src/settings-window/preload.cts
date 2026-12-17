@@ -7,6 +7,8 @@ const { contextBridge, ipcRenderer } =
 const settings: SettingsBridge = {
 	view: () => ipcRenderer.invoke("settings:view"),
 	setProductTips: (on) => ipcRenderer.invoke("settings:set-product-tips", on),
+	stageProductTips: (on) =>
+		ipcRenderer.invoke("settings:stage-product-tips", on),
 	check: (changes) => ipcRenderer.invoke("settings:check", changes),
 	save: (changes) => ipcRenderer.invoke("settings:save", changes),
 	saveNow: (changes) => ipcRenderer.invoke("settings:save-now", changes),

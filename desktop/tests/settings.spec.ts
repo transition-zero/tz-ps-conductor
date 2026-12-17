@@ -566,7 +566,7 @@ test.describe("on macOS", () => {
 
 test("gives the backend the app token and the switch while the user allows usage data", () => {
 	// Arrange
-	const usageEvents = { token: "tz-app-token", isOn: () => true };
+	const usageEvents = { token: "tz-app-token", takeChoice: () => true };
 
 	// Act
 	const backend = readSettings(
@@ -582,7 +582,7 @@ test("gives the backend the app token and the switch while the user allows usage
 
 test("leaves no usage variable behind when the user refuses usage data", () => {
 	// Arrange
-	const usageEvents = { token: "tz-app-token", isOn: () => false };
+	const usageEvents = { token: "tz-app-token", takeChoice: () => false };
 
 	// Act
 	const backend = readSettings(
@@ -599,9 +599,62 @@ test("leaves no usage variable behind when the user refuses usage data", () => {
 	expect(backend.env?.[USAGE_EVENTS_VARIABLE]).toBeUndefined();
 });
 
+test("takes a shell-set token away from a build with none of its own when the user refuses usage data", () => {
+	// Arrange
+	const usageEvents = { token: undefined, takeChoice: () => false };
+
+	// Act
+	const backend = readSettings(
+		{
+			[USAGE_APP_TOKEN_VARIABLE]: "set-by-the-shell",
+			[USAGE_EVENTS_VARIABLE]: "true",
+		},
+		{ resourcesPath, home, platform },
+		usageEvents,
+	).backend(0);
+
+	// Assert
+	expect(backend.env?.[USAGE_APP_TOKEN_VARIABLE]).toBeUndefined();
+	expect(backend.env?.[USAGE_EVENTS_VARIABLE]).toBeUndefined();
+});
+
+test("takes a usage variable of any spelling away on Windows, where a name ignores case", () => {
+	// Arrange
+	const usageEvents = { token: undefined, takeChoice: () => false };
+
+	// Act
+	const backend = readSettings(
+		{
+			tz_ps_conductor_usage_app_token: "set-by-the-shell",
+			Tz_Ps_Conductor_Usage_Events: "true",
+		},
+		{ resourcesPath, home, platform: "win32" },
+		usageEvents,
+	).backend(0);
+
+	// Assert
+	expect(backend.env?.tz_ps_conductor_usage_app_token).toBeUndefined();
+	expect(backend.env?.Tz_Ps_Conductor_Usage_Events).toBeUndefined();
+});
+
+test("keeps a usage variable of another spelling where a name is its own", () => {
+	// Arrange
+	const usageEvents = { token: undefined, takeChoice: () => false };
+
+	// Act
+	const backend = readSettings(
+		{ tz_ps_conductor_usage_app_token: "another variable" },
+		{ resourcesPath, home, platform: "linux" },
+		usageEvents,
+	).backend(0);
+
+	// Assert
+	expect(backend.env?.tz_ps_conductor_usage_app_token).toBe("another variable");
+});
+
 test("adds no usage variable in a build that carries no token, such as a nightly", () => {
 	// Arrange
-	const usageEvents = { token: undefined, isOn: () => true };
+	const usageEvents = { token: undefined, takeChoice: () => true };
 
 	// Act
 	const backend = readSettings(
@@ -617,7 +670,7 @@ test("adds no usage variable in a build that carries no token, such as a nightly
 
 test("keeps a hand-set token in a build that carries none, so it can be tried", () => {
 	// Arrange
-	const usageEvents = { token: undefined, isOn: () => true };
+	const usageEvents = { token: undefined, takeChoice: () => true };
 
 	// Act
 	const backend = readSettings(
@@ -634,13 +687,20 @@ test("keeps a hand-set token in a build that carries none, so it can be tried", 
 	expect(backend.env?.[USAGE_EVENTS_VARIABLE]).toBe("true");
 });
 
-test("reads the choice again at each launch, so a restart applies it", () => {
+test("takes the choice once for each launch, so a restart applies it", () => {
 	// Arrange
+	const taken: string[] = [];
 	let allowed = true;
 	const settings = readSettings(
 		{},
 		{ resourcesPath, home, platform },
-		{ token: "tz-app-token", isOn: () => allowed },
+		{
+			token: "tz-app-token",
+			takeChoice: () => {
+				taken.push(allowed ? "yes" : "no");
+				return allowed;
+			},
+		},
 	);
 
 	// Act
@@ -651,4 +711,5 @@ test("reads the choice again at each launch, so a restart applies it", () => {
 	// Assert
 	expect(before.env?.[USAGE_APP_TOKEN_VARIABLE]).toBe("tz-app-token");
 	expect(after.env?.[USAGE_APP_TOKEN_VARIABLE]).toBeUndefined();
+	expect(taken).toEqual(["yes", "no"]);
 });

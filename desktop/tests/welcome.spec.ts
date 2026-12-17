@@ -138,6 +138,7 @@ function setUp({
 		path.join(scratch, "preferences.json"),
 		"1.2.0",
 	);
+	const productTips = new ProductTips(token, preferences, () => {});
 	const asked: MessageBoxOptions[] = [];
 	const pickers: string[] = [];
 	const progress: [InstallProgress, string | undefined][] = [];
@@ -154,7 +155,7 @@ function setUp({
 		isMainWindow: (event) => (event as unknown as { main: boolean }).main,
 		controller,
 		preferences,
-		productTips: new ProductTips(token, preferences, () => {}),
+		productTips,
 		home,
 		ask: async (options) => {
 			asked.push(options);
@@ -188,6 +189,7 @@ function setUp({
 		restarts,
 		preferences,
 		controller,
+		productTips,
 	};
 }
 
@@ -329,17 +331,16 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 
 test("offers usage data on with a token, and turning it off restarts the backend", async () => {
 	// Arrange
-	// Read as the backend stops, so it proves the choice is kept before the restart that
-	// gives the backend its environment.
-	let keptAtRestart: unknown;
-	const { call, asked, restarts, preferences } = setUp({
+	// What a launch reads, taken while the backend is down, as the restart's launch does.
+	let choiceAtLaunch: boolean | undefined;
+	const tips: { instance?: ProductTips } = {};
+	const { call, asked, restarts, preferences, productTips } = setUp({
 		token: "NX-test",
 		stop: async () => {
-			keptAtRestart = JSON.parse(
-				readFileSync(path.join(scratch, "preferences.json"), "utf8"),
-			).productTips;
+			choiceAtLaunch = tips.instance?.takeChoiceForLaunch();
 		},
 	});
+	tips.instance = productTips;
 	const before = await call("view");
 	await call("set", { usageData: false });
 
@@ -356,11 +357,30 @@ test("offers usage data on with a token, and turning it off restarts the backend
 	expect(result).toEqual({ outcome: "applied" });
 	expect(asked[0]).toMatchObject({ detail: "Usage data: off" });
 	expect(restarts).toContain("start trial");
-	expect(keptAtRestart).toBe(false);
+	expect(choiceAtLaunch).toBe(false);
 	expect([preferences.productTips, preferences.welcomeShown]).toEqual([
 		false,
 		true,
 	]);
+});
+
+test("leaves the saved choice for the backend a refused apply starts again", async () => {
+	// Arrange
+	const { call, preferences, productTips } = setUp({
+		token: "NX-test",
+		trial: { outcome: "refused", error: new Error("the backend refused it") },
+	});
+	await call("set", { usageData: false });
+
+	// Act
+	const result = await call("apply");
+
+	// Assert
+	expect(result).toMatchObject({ outcome: "rolled back" });
+	// The rollback's own launch reads this, and must not read the refused choice.
+	expect(productTips.takeChoiceForLaunch()).toBe(true);
+	expect(preferences.productTips).toBe(true);
+	expect(await call("view")).toMatchObject({ usageData: false });
 });
 
 test("needs no restart for usage data in a build that carries no token", async () => {
@@ -372,9 +392,9 @@ test("needs no restart for usage data in a build that carries no token", async (
 	const result = await call("apply");
 
 	// Assert
-	expect(await call("view")).not.toMatchObject({ usageData: false });
 	expect(result).toEqual({ outcome: "applied" });
 	expect([asked, restarts]).toEqual([[], []]);
+	expect(preferences.productTips).toBe(false);
 	expect(preferences.welcomeShown).toBe(true);
 });
 
