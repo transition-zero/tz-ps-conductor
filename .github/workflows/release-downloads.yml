@@ -1,13 +1,8 @@
 name: Release downloads
 
-# Posts a daily table of desktop downloads for each release to Slack, through the incoming
-# webhook in the repository secret SLACK_DOWNLOADS_WEBHOOK_URL. With the secret unset it
-# only says so.
-#
-# One-off setup: create a Slack app with "Incoming Webhooks" on, add a webhook for the
-# channel, then
-#
-#   gh secret set SLACK_DOWNLOADS_WEBHOOK_URL --repo transition-zero/tz-ps-conductor
+# Posts a daily table of desktop downloads for each release to the nightly channel, through
+# the webhook in SLACK_NIGHTLY_WEBHOOK_URL that nightly-release.yml sets up. With the secret
+# unset it only says so.
 #
 # GitHub keeps a count only for files attached to a release, and the prune jobs of the
 # release workflows delete old nightlies, so their counts leave the totals with them.
