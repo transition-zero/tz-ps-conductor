@@ -1609,6 +1609,36 @@ class TestRunValuesAddedToAVersionGoWithIt:
         assert _git.find_run_values_sha(tmp_path, str(first.version_id)) is not None
         assert [name.name for name in warehouse.list_run_value_names(KEY)] == ["revenue"]
 
+    def test_the_document_of_a_version_is_read_once_to_tell_which_names_it_holds(
+        self,
+        tmp_path: Path,
+        warehouse: GitJsonNetworkWarehouse,
+        project_warehouse: GitJsonProjectWarehouse,
+        build_solved_handover: Callable[..., Any],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Arrange
+        project_warehouse.create(_project())
+        first = warehouse.add(self._build_network(False), "v1")
+        self._add_run_values(warehouse, build_solved_handover, first.version_id)
+        monkeypatch.setattr(_git, "_RUN_VALUES_FILE_NAMES", {})
+        read: list[str] = []
+        real = _git.read_blob
+
+        def _counting(root: Path, sha: str, **kwargs: Any) -> bytes:
+            read.append(sha)
+            return real(root, sha, **kwargs)
+
+        monkeypatch.setattr(_git, "read_blob", _counting)
+
+        # Act
+        found = [_git.find_run_values_blob(tmp_path, str(first.version_id)) for _ in range(3)]
+
+        # Assert
+        assert found[0] is not None
+        assert found == [found[0]] * 3
+        assert len(read) == 1
+
     def test_deleting_the_network_deletes_them(
         self,
         tmp_path: Path,

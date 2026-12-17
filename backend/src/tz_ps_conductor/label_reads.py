@@ -11,11 +11,11 @@ from tz_ps_models import (
     NetworkRecord,
     RunResult,
     ValueKind,
-    ValueType,
 )
 from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.effective_values import (
     build_effective_names,
+    build_member_value,
     find_member_family,
     validate_result_labels,
 )
@@ -96,7 +96,7 @@ def build_bodies_at_labels(
                 continue
             members.setdefault(attribute, []).append(body["name"])
             if stored in own_constants:
-                kept[attribute] = _build_body_number(own_constants[stored], declared, attribute)
+                kept[attribute] = _build_body_value(own_constants[stored], declared, attribute)
             elif stored in body:
                 kept[attribute] = body[stored]
             else:
@@ -105,13 +105,12 @@ def build_bodies_at_labels(
     return answered, dict(sorted(members.items()))
 
 
-def _build_body_number(value: float, declared: ComponentType, attribute: str) -> object:
-    """``value`` as a body spells a number of ``attribute``. A member holds a float
-    whatever the type of its attribute, and a JSON dump writes one that is not finite as
-    null."""
+def _build_body_value(value: float, declared: ComponentType, attribute: str) -> object:
+    """A member's ``value`` as a body spells a plain value of ``attribute``. A JSON dump
+    writes a number that is not finite as null."""
     parameter_type = declared.find_parameter_type(attribute)
-    is_whole = parameter_type is not None and parameter_type.value_type is ValueType.INT
-    return int(value) if is_whole and value.is_integer() else serialize_json_number(value)
+    value_type = None if parameter_type is None else parameter_type.value_type
+    return serialize_json_number(build_member_value(value, value_type))
 
 
 def _is_member_of(name: str, coordinates: Mapping[str, str], dimensions: Collection[str]) -> bool:

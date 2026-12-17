@@ -13,6 +13,7 @@ Feature: Declaring and changing stochastic scenarios over HTTP
     And project "acme" holds network "baseline" over 2 timesteps
     When the stochastic scenarios of the network are written as low "Low gas price" at 0.4 and high "High gas price" at 0.6
     Then the API answers 200
+    And the response is served as application/json
     And the ETag names the version the body reports
     When network "baseline" of "acme" is fetched
     Then the network reports the stochastic scenarios low "Low gas price" at 0.4 and high "High gas price" at 0.6
@@ -28,6 +29,7 @@ Feature: Declaring and changing stochastic scenarios over HTTP
     And the stochastic scenarios of the network are written as low "Low gas price" at 0.4 and high "High gas price" at 0.6
     When the stochastic scenarios of the network are written as low "Low gas price" at 0.25 and high "High gas price" at 0.75
     Then the API answers 200
+    And the response is served as application/json
     When network "baseline" of "acme" is fetched
     Then the network reports the stochastic scenarios low "Low gas price" at 0.25 and high "High gas price" at 0.75
 
@@ -47,6 +49,7 @@ Feature: Declaring and changing stochastic scenarios over HTTP
     And the check counts 1 member of the label "high"
     When the stochastic scenarios of the network are written as low "Low gas price" at 1.0, removing "high"
     Then the API answers 200
+    And the response is served as application/json
     And the generators hold the series ["p_max_pu[scenario=low]"]
     When network "baseline" of "acme" is fetched
     Then the network reports the stochastic scenarios low "Low gas price" at 1.0
@@ -63,6 +66,7 @@ Feature: Declaring and changing stochastic scenarios over HTTP
     And generator "gas" holds the series member "p_max_pu[scenario=high]" of [0.1, 0.2]
     When the stochastic scenarios of the network are written as low "Low gas price" at 1.0
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-label-removal"
     And the generators hold the series ["p_max_pu[scenario=high]"]
     When network "baseline" of "acme" is fetched
@@ -78,6 +82,7 @@ Feature: Declaring and changing stochastic scenarios over HTTP
     And project "acme" holds network "baseline" over 2 timesteps
     When the stochastic scenarios of the network are written as low "Low gas price" at 0.4 and high "High gas price" at 0.5
     Then the API answers 422
+    And the response is served as application/problem+json
     And the problem is a "invalid-dimensions"
     When network "baseline" of "acme" is fetched
     Then the network reports no dimension

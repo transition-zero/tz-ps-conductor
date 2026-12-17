@@ -24,7 +24,9 @@ from tests.steps.api_client import (
 )
 from tz_ps_conductor import Project, dependencies, dimension_edits
 from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.dimension_edits import DimensionEdit, DimensionsEdit, LabelEdit
 from tz_ps_conductor.dimension_limits import DimensionLimits
+from tz_ps_conductor.errors import InvalidLabelRemovalError
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -528,6 +530,41 @@ def test_a_write_that_names_a_label_it_also_sends_answers_422(network: _Network)
         }
     ]
     assert network.read_dimensions() == [_LOW_AND_HIGH]
+
+
+def test_a_new_label_that_the_same_write_names_as_removed_is_refused(
+    local_network: _Network,
+) -> None:
+    # Arrange
+    _expect_ok(local_network.write_dimensions([_build_scenarios(_LOW, weights=[1.0])]))
+    before = local_network.version_id
+    edit = DimensionsEdit(
+        dimensions=(
+            DimensionEdit(
+                name="scenario",
+                labels=(LabelEdit("Low gas price", "low"), LabelEdit("High gas price", "high")),
+                data={"weight": (0.4, 0.6)},
+            ),
+        ),
+        removed_labels=frozenset({("scenario", "high")}),
+    )
+
+    # Act
+    response = local_network.write_dimensions(
+        [_LOW_AND_HIGH], removed_labels={"scenario": ["high"]}
+    )
+    with pytest.raises(InvalidLabelRemovalError) as refused:
+        Project.get(local_network.project).update_dimensions_from_edit(
+            "baseline", edit, title="add and remove"
+        )
+
+    # Assert
+    problem = _assert_problem(response, httpx2.codes.UNPROCESSABLE_ENTITY, "invalid-label-removal")
+    expected = "the label 'high' of the dimension 'scenario' is named as removed, and is also sent"
+    assert [error["message"] for error in problem["errors"]] == [expected]
+    assert [found.message for found in refused.value.problems] == [expected]
+    assert local_network.version_id == before
+    assert local_network.read_dimensions() == [_build_scenarios(_LOW, weights=[1.0])]
 
 
 def test_a_removal_sent_again_answers_the_current_version(network: _Network) -> None:
