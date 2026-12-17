@@ -162,7 +162,7 @@ Each figure of this table but the refusals is the median of 3 runs.
   agent's view.
 - These sentences stay in view, with no change to their words: the `export_series`
   sentence, the rule for a version's name, the rule that no reply holds a version id, and
-  the rule to tell the user before a discard.
+  the rule to tell the user before a discard (owner, 2026-12-17).
 - These sentences leave the view: the list of the tools that edit, and the sentence on
   `expected_version_id`. The tool descriptions and a refusal say both.
 - A test holds the sentences in the first 4,096 characters.
