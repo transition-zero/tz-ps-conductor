@@ -81,8 +81,10 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CalculateRunDerivedValuesParams,
   DerivedValueResults,
   Error,
+  GetRunDerivedValuesParams,
   GetRunLogParams,
   GetRunResultsParams,
   ListRunsParams,
@@ -1513,12 +1515,26 @@ export function useGetRunResultsSuspense<TData = Awaited<ReturnType<typeof getRu
 
 
 
-export const getGetRunDerivedValuesUrl = (id: string,) => {
+export const getGetRunDerivedValuesUrl = (id: string,
+    params?: GetRunDerivedValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
 
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/runs/${encodeURIComponent(String(id))}/derived-values`
+  return stringifiedParams.length > 0 ? `/runs/${encodeURIComponent(String(id))}/derived-values?${stringifiedParams}` : `/runs/${encodeURIComponent(String(id))}/derived-values`
 }
 
 /**
@@ -1526,11 +1542,13 @@ export const getGetRunDerivedValuesUrl = (id: string,) => {
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
-export const getRunDerivedValues = async (id: string, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+export const getRunDerivedValues = async (id: string,
+    params?: GetRunDerivedValuesParams, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
 
-  return customFetch<DerivedValueResults>(getGetRunDerivedValuesUrl(id),
+  return customFetch<DerivedValueResults>(getGetRunDerivedValuesUrl(id,params),
   {
     ...options,
     method: 'GET'
@@ -1543,23 +1561,25 @@ export const getRunDerivedValues = async (id: string, options?: Parameters<typeo
 
 
 
-export const getGetRunDerivedValuesQueryKey = (id: string,) => {
+export const getGetRunDerivedValuesQueryKey = (id: string,
+    params?: GetRunDerivedValuesParams,) => {
     return [
-    `/runs/${id}/derived-values`
+    `/runs/${id}/derived-values`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetRunDerivedValuesQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetRunDerivedValuesQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id,params, { signal, ...requestOptions });
 
 
 
@@ -1577,10 +1597,12 @@ export type GetRunDerivedValuesQueryError = ErrorType<Error>
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
+ id: string,
+    params: undefined |  GetRunDerivedValuesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRunDerivedValues>>,
           TError,
@@ -1594,10 +1616,12 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getRunDerivedValues>>,
           TError,
@@ -1611,10 +1635,12 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1622,14 +1648,16 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetRunDerivedValuesQueryOptions(id,options)
+  const queryOptions = getGetRunDerivedValuesQueryOptions(id,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1641,16 +1669,17 @@ export function useGetRunDerivedValues<TData = Awaited<ReturnType<typeof getRunD
 
 
 
-export const getGetRunDerivedValuesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+export const getGetRunDerivedValuesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id);
+  const queryKey =  queryOptions?.queryKey ?? getGetRunDerivedValuesQueryKey(id,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getRunDerivedValues>>> = ({ signal }) => getRunDerivedValues(id,params, { signal, ...requestOptions });
 
 
 
@@ -1668,10 +1697,12 @@ export type GetRunDerivedValuesSuspenseQueryError = ErrorType<Error>
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params: undefined |  GetRunDerivedValuesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1679,10 +1710,12 @@ export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1690,10 +1723,12 @@ export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1701,14 +1736,16 @@ export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof
  * run, so a formula edited since shows on every past run. A derived value
  * that cannot be worked out on the run's version, such as one naming a
  * measure the server does not keep, answers its problem in place of a value.
+ * `coordinate` is read as `GET …/results/derived-values` reads it.
  * @summary The network's current derived values, worked out from a run's results.
  */
 export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof getRunDerivedValues>>, TError = ErrorType<Error>>(
- id: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ id: string,
+    params?: GetRunDerivedValuesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getRunDerivedValues>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetRunDerivedValuesSuspenseQueryOptions(id,options)
+  const queryOptions = getGetRunDerivedValuesSuspenseQueryOptions(id,params,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1720,12 +1757,26 @@ export function useGetRunDerivedValuesSuspense<TData = Awaited<ReturnType<typeof
 
 
 
-export const getCalculateRunDerivedValuesUrl = (id: string,) => {
+export const getCalculateRunDerivedValuesUrl = (id: string,
+    params?: CalculateRunDerivedValuesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
 
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/runs/${encodeURIComponent(String(id))}/derived-values:calculate`
+  return stringifiedParams.length > 0 ? `/runs/${encodeURIComponent(String(id))}/derived-values:calculate?${stringifiedParams}` : `/runs/${encodeURIComponent(String(id))}/derived-values:calculate`
 }
 
 /**
@@ -1734,13 +1785,15 @@ export const getCalculateRunDerivedValuesUrl = (id: string,) => {
  * nothing. A derived value that cannot be worked out answers its problem in
  * place of a value, worded and positioned as `…/derived-values:check` words
  * it. `is_live` says whether the network is small enough to work out on each
- * pause in typing.
+ * pause in typing. `coordinate` is read as `GET …/results/derived-values`
+ * reads it.
  * @summary Work out derived values that are not saved against a run's results.
  */
 export const calculateRunDerivedValues = async (id: string,
-    networkDerivedValues: NetworkDerivedValues, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
+    networkDerivedValues: NetworkDerivedValues,
+    params?: CalculateRunDerivedValuesParams, options?: Parameters<typeof customFetch>[1]): Promise<DerivedValueResults> => {
 
-  return customFetch<DerivedValueResults>(getCalculateRunDerivedValuesUrl(id),
+  return customFetch<DerivedValueResults>(getCalculateRunDerivedValuesUrl(id,params),
   {
     ...options,
     method: 'POST',
@@ -1770,9 +1823,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof calculateRunDerivedValues>>, CalculateRunDerivedValuesMutationVariables> = (props) => {
-          const {id,data} = props ?? {};
+          const {id,data,params} = props ?? {};
 
-          return  calculateRunDerivedValues(id,data,requestOptions)
+          return  calculateRunDerivedValues(id,data,params,requestOptions)
         }
 
 
@@ -1785,7 +1838,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CalculateRunDerivedValuesMutationResult = NonNullable<Awaited<ReturnType<typeof calculateRunDerivedValues>>>
     export type CalculateRunDerivedValuesMutationBody = NetworkDerivedValues
     export type CalculateRunDerivedValuesMutationError = ErrorType<Error>
-    export type CalculateRunDerivedValuesMutationVariables = {id: string;data: NetworkDerivedValues}
+    export type CalculateRunDerivedValuesMutationVariables = {id: string;data: NetworkDerivedValues;params?: CalculateRunDerivedValuesParams}
 
     /**
  * Works out the derived values sent from the results of the run, as
@@ -1793,7 +1846,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * nothing. A derived value that cannot be worked out answers its problem in
  * place of a value, worded and positioned as `…/derived-values:check` words
  * it. `is_live` says whether the network is small enough to work out on each
- * pause in typing.
+ * pause in typing. `coordinate` is read as `GET …/results/derived-values`
+ * reads it.
  * @summary Work out derived values that are not saved against a run's results.
  */
 export const useCalculateRunDerivedValues = <TError = ErrorType<Error>,

@@ -3,16 +3,20 @@ filters, and two injected readers for the series and the measures an expression 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from copy import copy
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from tz_ps_models.attribute_names import build_member_name, find_member_name
+from tz_ps_models.errors import ConstraintCheckError
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
     Cells,
+    Filter,
+    FilterOperator,
     Quantity,
     Selection,
     ValueLookup,
@@ -31,7 +35,9 @@ from tz_ps_models.run_values import (
 )
 from tz_ps_models.series_table import SeriesIdentity, SeriesSelection
 
-from tz_ps_expressions._checks import is_one_name
+from tz_ps_expressions._checks import is_measure, is_one_name, iterate_built_in_expansions
+from tz_ps_expressions._tree import Expression, iterate_calls, iterate_references
+from tz_ps_expressions.value_source import find_attribute_facts
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -54,6 +60,8 @@ class VersionValues:
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
         stepped_inputs: frozenset[tuple[str, str]] | None = None,
+        labels: Mapping[str, frozenset[str]] | None = None,
+        member_series: frozenset[tuple[str, str, str]] = frozenset(),
     ) -> None:
         self.framework = framework
         self.is_solved = is_solved
@@ -70,6 +78,12 @@ class VersionValues:
         self._window = slice(0, timestep_count)
         self._stepped_inputs = stepped_inputs
         self._reads_stored_series_only = False
+        self._labels = labels or {}
+        """The keys of the labels of each dimension the version holds."""
+        self._member_series = member_series
+        """Each input series the version holds for one label, as the component type folded
+        to lower case, the component and the member's name."""
+        self._coordinates: dict[str, str] = {}
 
     @property
     def lookup(self) -> ValueLookup:
@@ -118,7 +132,111 @@ class VersionValues:
             return False
         if not self.timestep_count:
             return False
-        return (component_type.lower(), attribute) not in self._stepped_inputs
+        member = self._find_member(attribute)
+        return all(
+            (component_type.lower(), held) not in self._stepped_inputs
+            for held in (attribute, member)
+            if held is not None
+        )
+
+    @property
+    def coordinates(self) -> tuple[tuple[str, str], ...]:
+        """The label of each dimension every read of these values answers for."""
+        return tuple(sorted(self._coordinates.items()))
+
+    def build_at_labels(self, coordinates: Mapping[str, str]) -> VersionValues:
+        """These values at ``coordinates``: an input reads the value it takes there, a
+        result reads the one the solve wrote for those labels, and a measure reads the rows
+        of those labels alone. The caller has validated ``coordinates`` against the
+        version's dimensions."""
+        if dict(coordinates) == self._coordinates:
+            return self
+        labelled = copy(self)
+        labelled._coordinates = dict(coordinates)
+        return labelled
+
+    def build_at_labels_of(self, expression: Expression) -> VersionValues:
+        """These values at the labels ``expression`` names in a filter, as
+        ``Type[dimension="key"]`` writes one, and at this source's own labels for each
+        dimension it names none of. One formula reads one label of each dimension.
+
+        Raises ConstraintCheckError where the formula names two labels of one dimension, or
+        a label other than this source's own, and where it reads a result or a measure and
+        a dimension of the version is left with no label: the version holds each result
+        once for each label and never on its own.
+        """
+        if not self._labels:
+            return self
+        coordinates = dict(self._coordinates)
+        named: set[str] = set()
+        for reference in iterate_references(expression):
+            for wanted in reference.filters:
+                if wanted.step is not None or wanted.key not in self._labels:
+                    continue
+                _validate_names_one_label(wanted, self._labels[wanted.key])
+                key = wanted.values[0]
+                if coordinates.get(wanted.key, key) != key:
+                    source = "this formula" if wanted.key in named else "the request"
+                    raise ConstraintCheckError(
+                        f"`{wanted.key}` is `{key}` here and `{coordinates[wanted.key]}` in "
+                        f"{source}. One formula reads one label of `{wanted.key}`.",
+                        wanted.position,
+                        wanted.end,
+                    )
+                coordinates[wanted.key] = key
+                named.add(wanted.key)
+        labelled = self.build_at_labels(coordinates)
+        labelled._validate_results_are_labelled(expression)
+        return labelled
+
+    def _validate_results_are_labelled(self, expression: Expression) -> None:
+        unnamed = next((name for name in self._labels if name not in self._coordinates), None)
+        if unnamed is None:
+            return
+        expansions = iterate_built_in_expansions(expression, self.framework)
+        for part in (expression, *(expansion for _, expansion in expansions)):
+            for call in iterate_calls(part):
+                if is_measure(self.framework, call.function):
+                    raise _build_unlabelled_error(unnamed, call.position, call.end)
+            for reference in iterate_references(part):
+                if not isinstance(reference, Quantity):
+                    continue
+                facts = find_attribute_facts(reference, self)
+                if facts is not None and facts.kind is not AttributeKind.INPUT:
+                    raise _build_unlabelled_error(unnamed, reference.position, reference.end)
+
+    def _find_member(self, attribute: str) -> str | None:
+        """The name ``attribute`` holds its value under at these labels, None where these
+        values name no label or ``attribute`` already names one."""
+        if not self._coordinates or find_member_name(attribute) is not None:
+            return None
+        return build_member_name(attribute, self._coordinates)
+
+    def find_member_read(
+        self, component_type: str, attribute: str, names: Sequence[str | None]
+    ) -> tuple[str, frozenset[str]] | None:
+        """The member of ``attribute`` at these labels, and those of ``names`` whose series
+        is read under it rather than under ``attribute``. None where these values name no
+        label.
+
+        A result is held under its member alone. An input is read under its member by a
+        component that holds one, as a series or as one number, and under its own name by
+        every other: the member comes before the plain value, whichever of them is a series.
+        """
+        member = self._find_member(attribute)
+        facts = self._lookup.find_attribute(component_type, attribute)
+        if member is None or facts is None:
+            return None
+        held = frozenset(name for name in names if name is not None)
+        if facts.kind is not AttributeKind.INPUT:
+            return member, held
+        kind = component_type.lower()
+        return member, frozenset(
+            name
+            for name in held
+            if (kind, name, member) in self._member_series
+            or _as_number(self._lookup.read_value(component_type, name, member)) is not None
+        )
 
     def build_without_results(self) -> VersionValues:
         """These values with every result attribute hidden from the attribute lookup, so a
@@ -211,11 +329,13 @@ class VersionValues:
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)
         held = {name for name in names if name is not None}
+        member = self._find_member(attribute)
+        read = (attribute,) if member is None else (member, attribute)
         series = (
             self._read_series(
                 SeriesSelection(
                     component_types=frozenset({component_type}),
-                    attributes=frozenset({attribute}),
+                    attributes=frozenset(read),
                     component_names=frozenset(held),
                     includes_results=True,
                 )
@@ -232,11 +352,13 @@ class VersionValues:
         for row, name in enumerate(names):
             if name is None:
                 continue
-            found: npt.NDArray[np.float64] | float | None = by_name.get(
-                (component_type.lower(), name, attribute)
-            )
-            if found is None:
-                found = _as_number(self._lookup.read_value(component_type, name, attribute))
+            found: npt.NDArray[np.float64] | float | None = None
+            for stored in read:
+                found = by_name.get((component_type.lower(), name, stored))
+                if found is None:
+                    found = _as_number(self._lookup.read_value(component_type, name, stored))
+                if found is not None:
+                    break
             if found is not None:
                 values[row] = found
                 is_held[row] = ~np.isnan(values[row])
@@ -261,6 +383,7 @@ class VersionValues:
                 names=frozenset({measure.name}),
                 group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
                 is_over_time=False,
+                coordinates=self._coordinates,
             )
         )
         return [(str(group.group[0]), str(group.group[1])) for group in table.groups]
@@ -294,6 +417,7 @@ class VersionValues:
                 filters=filters,
                 group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
                 is_over_time=measure.is_over_time,
+                coordinates=self._coordinates,
             )
         )
         return {(str(group.group[0]), str(group.group[1])): group for group in table.groups}
@@ -319,6 +443,15 @@ class VersionValues:
         names = tuple(name for _, name in rows)
         types = tuple(component_type for component_type, _ in rows)
         return Cells(values, is_held, names, types, measure.is_over_time)
+
+
+def _build_unlabelled_error(dimension: str, position: int, end: int) -> ConstraintCheckError:
+    return ConstraintCheckError(
+        f"This network holds a result for each label of `{dimension}`. Name one, as in "
+        f'`Type[{dimension}="…"]`, or send it with the request.',
+        position,
+        end,
+    )
 
 
 def _build_name_filters(component_type: str, names: frozenset[str]) -> dict[str, frozenset[str]]:
@@ -372,6 +505,7 @@ def build_version_values(
         read_run_values,
         is_solved=is_solved,
         stepped_inputs=build_stepped_inputs(document),
+        member_series=build_member_series(document),
     )
 
 
@@ -382,8 +516,11 @@ def build_parsed_version_values(
     *,
     is_solved: bool = True,
     stepped_inputs: frozenset[tuple[str, str]] | None = None,
+    member_series: frozenset[tuple[str, str, str]] = frozenset(),
 ) -> VersionValues | None:
-    """``model`` must hold no series, as ``parse_network_without_series`` builds it."""
+    """``model`` must hold no series, as ``parse_network_without_series`` builds it.
+    ``member_series`` names each input series the version holds for one label, as the
+    component type folded to lower case, the component and the member's name."""
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:
@@ -399,6 +536,11 @@ def build_parsed_version_values(
         snapshot_weightings=model.build_snapshot_weightings(),
         energy_weighting_name=framework.energy_weighting_name,
         stepped_inputs=stepped_inputs,
+        labels={
+            dimension.name: frozenset(label.key for label in dimension.labels)
+            for dimension in model.dimensions
+        },
+        member_series=member_series,
     )
 
 
@@ -417,6 +559,37 @@ def build_stepped_inputs(document: Mapping[str, Any]) -> frozenset[tuple[str, st
     return frozenset(pair for pair in held if all(pair))
 
 
+def build_member_series(document: Mapping[str, Any]) -> frozenset[tuple[str, str, str]]:
+    """Each series the document holds under a member's name, as ``VersionValues`` takes
+    them."""
+    return frozenset(
+        (
+            str(parameter.get(COMPONENT_TYPE_KEY, "")).lower(),
+            str(parameter.get("component_name", "")),
+            str(parameter.get("attribute", "")),
+        )
+        for parameter in document.get("parameters", ())
+        if (parameter.get("value_kind") == ValueKind.SERIES or "length" in parameter)
+        and find_member_name(str(parameter.get("attribute", ""))) is not None
+    )
+
+
+def _validate_names_one_label(wanted: Filter, keys: Collection[str]) -> None:
+    if wanted.operator is not FilterOperator.EQUAL:
+        raise ConstraintCheckError(
+            f'`{wanted.key}` names one label, so write `{wanted.key} = "…"`.',
+            wanted.position,
+            wanted.end,
+        )
+    if wanted.values[0] not in keys:
+        held = ", ".join(f"`{key}`" for key in sorted(keys))
+        raise ConstraintCheckError(
+            f"The network holds no label `{wanted.values[0]}` of `{wanted.key}`. It holds {held}.",
+            wanted.position,
+            wanted.end,
+        )
+
+
 def _as_number(value: object) -> float | None:
     """None for a bool, which is an int in Python but never a number a cell holds."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -428,6 +601,7 @@ __all__ = [
     "RunValuesReader",
     "SeriesValuesReader",
     "VersionValues",
+    "build_member_series",
     "build_parsed_version_values",
     "build_stepped_inputs",
     "build_version_values",

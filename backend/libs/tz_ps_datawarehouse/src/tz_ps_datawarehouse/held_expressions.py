@@ -113,6 +113,7 @@ def build_held_aggregate_reader(values: VersionValues, limits: DuckdbLimits) -> 
 
 
 def build_held_rows(plan: AggregatePlan, values: VersionValues) -> ExpressionRows:
+    values = values.build_at_labels(dict(plan.coordinates))
     measures = [leaf for leaf in plan.stored if leaf.is_measure]
     stepped = [leaf for leaf in measures if leaf.is_over_time]
     totals = [leaf for leaf in measures if not leaf.is_over_time]

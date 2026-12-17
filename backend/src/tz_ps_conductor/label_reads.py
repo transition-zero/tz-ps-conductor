@@ -17,27 +17,11 @@ from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.effective_values import (
     find_effective_name,
     find_member_family,
-    validate_coordinates,
+    validate_result_labels,
 )
-from tz_ps_models.errors import LabelRequiredError
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.series_read import list_result_types, validate_series_labels
-
-
-def validate_result_labels(
-    coordinates: Mapping[str, str], dimensions: Sequence[NetworkDimension]
-) -> None:
-    """For a read of every result of a version. Raises what ``validate_coordinates``
-    raises, and LabelRequiredError for the first dimension ``coordinates`` leaves out: a
-    network that holds a dimension holds each result once for each label and never on its
-    own."""
-    validate_coordinates(coordinates, dimensions)
-    unnamed = next(
-        (dimension.name for dimension in dimensions if dimension.name not in coordinates), None
-    )
-    if unnamed is not None:
-        raise LabelRequiredError(None, unnamed)
 
 
 def build_result_at_labels(

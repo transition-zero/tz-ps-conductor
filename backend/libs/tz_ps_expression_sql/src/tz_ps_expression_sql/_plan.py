@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Protocol, TypeVar
+from typing import TYPE_CHECKING, Protocol, TypeVar, runtime_checkable
 
 from tz_ps_expressions import (
     CAPACITY_FACTOR,
@@ -36,7 +36,7 @@ from tz_ps_expressions import (
     is_one_name,
     list_built_in_expansions,
 )
-from tz_ps_models import ComponentKey, Framework, Measure, OnceCharge
+from tz_ps_models import ComponentKey, ConstraintCheckError, Framework, Measure, OnceCharge
 from tz_ps_models.expressions import Cells, Quantity, Selection
 
 if TYPE_CHECKING:
@@ -116,6 +116,29 @@ class AggregateFacts(ValueSource, Protocol):
         ...
 
 
+@runtime_checkable
+class LabelFacts(Protocol):
+    """Facts that read each value at one label of each dimension the version holds."""
+
+    @property
+    def coordinates(self) -> tuple[tuple[str, str], ...]:
+        """Each dimension and the key of the label every read answers for, in the order of
+        the dimensions' names."""
+        ...
+
+    def build_at_labels_of(self, expression: Expression) -> AggregateFacts:
+        """These facts at the labels ``expression`` names. Raises ConstraintCheckError
+        where the formula cannot be read at one label of each dimension."""
+        ...
+
+    def find_member_read(
+        self, component_type: str, attribute: str, names: Sequence[str | None]
+    ) -> tuple[str, frozenset[str]] | None:
+        """The name ``attribute`` is held under at these labels, and those of ``names``
+        whose series is read under it. None where these facts name no label."""
+        ...
+
+
 @dataclass(frozen=True)
 class StoredLeaf:
     """One value the warehouse reads where it sits, for each component and, where it
@@ -161,6 +184,11 @@ class StoredLeaf:
     is_selected: bool = False
     """Whether a selection names this measure leaf's components, so that a reader of the
     rows needs only ``components`` and not every component that holds the measure."""
+    members: tuple[str, frozenset[str]] | None = None
+    """Where some components hold this leaf's series for one label, the name it is held
+    under and those components. Each of them reads its rows under that name and no row
+    under ``name``, whether or not it stores a series there: the label's value comes before
+    the plain one. A step names the components it reaches."""
 
 
 @dataclass(frozen=True)
@@ -394,6 +422,9 @@ class AggregatePlan:
     """As ``ReducedLeaf.once``, for the cells of the formula itself."""
     first_timestep: int = 0
     """As ``AggregateFacts.first_timestep``."""
+    coordinates: tuple[tuple[str, str], ...] = ()
+    """As ``LabelFacts.coordinates``: the one label of each dimension whose measure rows
+    the plan reads. Empty reads the rows that name no label."""
 
     def calculate_component_entries(self) -> int:
         """How many component keys and group codes the plan holds, which its memory grows
@@ -594,6 +625,11 @@ def build_aggregate_plan(
     )
     if refusal is not None:
         return refusal
+    if isinstance(facts, LabelFacts):
+        try:
+            facts = facts.build_at_labels_of(expression)
+        except ConstraintCheckError as unlabelled:
+            return UnsupportedPart(unlabelled.message, unlabelled.position, unlabelled.end)
     try:
         if isinstance(expression, Call) and reduced:
             return _build_plan(expression.function, expression.arguments[0], expression, facts)
@@ -645,6 +681,7 @@ def _build_plan(
         hours=built.hours,
         once=built.once,
         first_timestep=facts.first_timestep,
+        coordinates=facts.coordinates if isinstance(facts, LabelFacts) else (),
     )
 
 
@@ -1558,15 +1595,18 @@ class _Walk:
             ),
         )
         alias = self._add_stored(
-            StoredLeaf(
-                self._build_stored_alias(),
-                component_type,
-                attribute,
-                components,
-                is_measure=False,
-                is_over_time=True,
-                is_optional=True,
-                fallback=fallback,
+            self._build_at_labels(
+                StoredLeaf(
+                    self._build_stored_alias(),
+                    component_type,
+                    attribute,
+                    components,
+                    is_measure=False,
+                    is_over_time=True,
+                    is_optional=True,
+                    fallback=fallback,
+                ),
+                names,
             )
         )
         return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias, fallback}))
@@ -1675,15 +1715,18 @@ class _Walk:
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
         fallback = self._add_fallback(owner, attribute, targets, components)
         alias = self._add_stored(
-            StoredLeaf(
-                self._build_stored_alias(),
-                owner,
-                attribute,
-                components,
-                is_measure=False,
-                is_over_time=True,
-                fallback=fallback,
-                targets=None if node.step is None else tuple(targets),
+            self._build_at_labels(
+                StoredLeaf(
+                    self._build_stored_alias(),
+                    owner,
+                    attribute,
+                    components,
+                    is_measure=False,
+                    is_over_time=True,
+                    fallback=fallback,
+                    targets=None if node.step is None else tuple(targets),
+                ),
+                targets,
             )
         )
         weighting = self._build_weighting(is_money=facts.is_money)
@@ -1733,6 +1776,19 @@ class _Walk:
         assert facts is not None and facts.references is not None
         targets = self.facts.read_references(node.component_type, node.step, list(names))
         return facts.references, list(targets)
+
+    def _build_at_labels(self, leaf: StoredLeaf, names: Sequence[str | None]) -> StoredLeaf:
+        """``leaf`` reading the series each of ``names``, the components its rows name,
+        holds at the labels of the facts."""
+        if not isinstance(self.facts, LabelFacts) or leaf.component_type is None:
+            return leaf
+        found = self.facts.find_member_read(leaf.component_type, leaf.name, names)
+        if found is None or not found[1]:
+            return leaf
+        member, held = found
+        if held >= {name for name in names if name is not None}:
+            return replace(leaf, name=member)
+        return replace(leaf, members=found)
 
     def _build_stored_alias(self) -> str:
         return f"stored_{len(self.stored)}"
@@ -1804,8 +1860,13 @@ def build_series_components(plan: AggregatePlan) -> dict[tuple[str, str], frozen
         if leaf.is_measure:
             continue
         assert leaf.component_type is not None, "only a measure reads several types"
-        pair = (leaf.component_type.strip().lower(), leaf.name)
-        held.setdefault(pair, set()).update(_list_read_names(leaf))
+        kind = leaf.component_type.strip().lower()
+        names = set(_list_read_names(leaf))
+        if leaf.members is not None:
+            member, labelled = leaf.members
+            held.setdefault((kind, member), set()).update(names & labelled)
+            names -= labelled
+        held.setdefault((kind, leaf.name), set()).update(names)
     return {pair: frozenset(names) for pair, names in held.items()}
 
 

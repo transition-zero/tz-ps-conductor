@@ -50,6 +50,7 @@ from tz_ps_models import (
     SeriesSelection,
     ValueKind,
 )
+from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -211,6 +212,15 @@ def build_stored_version_values(
         stepped_inputs=frozenset(
             (held.identity.component_type.lower(), held.identity.attribute)
             for held in stored.series
+        ),
+        member_series=frozenset(
+            (
+                held.identity.component_type.lower(),
+                held.identity.component_name,
+                held.identity.attribute,
+            )
+            for held in stored.series
+            if find_member_name(held.identity.attribute) is not None
         ),
     )
 

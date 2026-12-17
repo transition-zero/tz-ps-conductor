@@ -366,12 +366,16 @@ def _build_stored(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
     columns = f"{_build_component_columns(leaf)}, {_build_moved_timestep(leaf, plan, parameters)}"
+    named = list(_list_name_parameters(leaf))
     if leaf.component_type is None:
         held = f"WHERE {column} = ? AND {step}"
         parameters.append(leaf.name)
     else:
-        held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
-        parameters.extend([leaf.component_type, leaf.name])
+        held = (
+            f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = {_build_name(leaf)} "
+            f"AND {step}"
+        )
+        parameters.extend([leaf.component_type, *named])
     window = _build_stored_window(leaf, plan, parameters)
     parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held}{window})"]
     if leaf.targets is not None:
@@ -382,9 +386,25 @@ def _build_stored(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object
         )
     if leaf.fallback is not None:
         assert leaf.component_type is not None, "a measure has no fallback"
-        parameters.extend([leaf.component_type, leaf.name])
+        parameters.extend([leaf.component_type, *named])
         parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
     return ", ".join(parts)
+
+
+def _build_name(leaf: StoredLeaf) -> str:
+    """The name a row of this leaf is held under, which for a component that holds the
+    leaf for one label is the member's name. Such a component reads no row under the plain
+    name, so one that holds a series under both reads the label's."""
+    if leaf.members is None:
+        return "?"
+    return f"CASE WHEN list_contains(?::VARCHAR[], {_COMPONENT}) THEN ? ELSE ? END"
+
+
+def _list_name_parameters(leaf: StoredLeaf) -> list[object]:
+    if leaf.members is None:
+        return [leaf.name]
+    member, labelled = leaf.members
+    return [sorted(labelled), member, leaf.name]
 
 
 def _build_moved_timestep(leaf: StoredLeaf, plan: AggregatePlan, parameters: list[object]) -> str:

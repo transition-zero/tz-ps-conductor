@@ -25,7 +25,7 @@ from tz_ps_expression_sql import (
     build_empty_measures_select,
     build_series_components,
 )
-from tz_ps_models import SeriesIdentity
+from tz_ps_models import SeriesIdentity, build_coordinates_text
 from tz_ps_models.float_array import build_float_array
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
@@ -409,12 +409,21 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     )
 
 
-def _build_measure_rows(run_values: Path, bus: str, names_labels: bool) -> str:
+def _build_measure_rows(
+    run_values: Path, bus: str, names_labels: bool, coordinates: Mapping[str, str]
+) -> str:
     """Every row of the file that a leaf of the plan reads, by measure and component.
 
-    Only the rows that name no label: a network that holds a dimension holds a set of rows
-    for each label, and a formula that read them all would add the labels together."""
-    unlabelled = f" AND held.{_COORDINATES} IS NULL" if names_labels else ""
+    Only the rows of the labels the plan names, or those that name no label: a network that
+    holds a dimension holds a set of rows for each label, and a formula that read them all
+    would add the labels together. A file with no ``coordinates`` column holds no row of
+    any label."""
+    wanted = build_coordinates_text(coordinates)
+    if names_labels:
+        label = "NULL" if wanted is None else encode_sql_literal(wanted)
+        unlabelled = f" AND held.{_COORDINATES} IS NOT DISTINCT FROM {label}"
+    else:
+        unlabelled = "" if wanted is None else " AND false"
     return (
         f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_NAME}, {bus}, "
         "held.timestep_index, held.value "
@@ -451,11 +460,12 @@ def _read_measure_shape(
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
     bus = f"held.{_BUS}" if _holds_a_column(connection, run_values, _BUS) else f"NULL AS {_BUS}"
     names_labels = _holds_a_column(connection, run_values, _COORDINATES)
+    coordinates = dict(plan.coordinates)
     named = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
     inside = _build_in_horizon(plan)
     connection.execute(
         f"INSERT INTO {_SHAPE} "
-        f"WITH rows AS ({_build_measure_rows(run_values, bus, names_labels)}), "
+        f"WITH rows AS ({_build_measure_rows(run_values, bus, names_labels, coordinates)}), "
         f"per_bus AS (SELECT {named}, {_BUS}, "
         "count(timestep_index) AS over_time, "
         f"count(timestep_index) FILTER (WHERE {inside}) AS inside, "
@@ -529,7 +539,9 @@ def _build_measures_select(
     after this, which is the same order."""
     if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return build_empty_measures_select()
-    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}", shape.names_labels)
+    rows = _build_measure_rows(
+        run_values, f"NULL AS {_BUS}", shape.names_labels, dict(plan.coordinates)
+    )
     held = f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value FROM ({rows})"
     if not shape.is_ported:
         return held

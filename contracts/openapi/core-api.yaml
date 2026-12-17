@@ -9098,12 +9098,19 @@ paths:
         that wrote it. With no `version`, the version `GET …/results` answers. A
         derived value that cannot be worked out answers its problem in place of a
         value. Only the series and measures each expression names are read.
+
+        On a network that holds a dimension, `coordinate` names one label of each
+        dimension. An input then reads the value it takes at those labels, and a
+        result and a measure read what the solve wrote for them. A formula can name
+        a label itself, as `Type[dimension="key"]`; one that names another label
+        than `coordinate` does answers its problem in place of a value.
       parameters:
         - name: version
           in: query
           required: false
           schema: {type: string}
           description: Read this version rather than the one holding the latest results.
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The derived values.
@@ -9119,6 +9126,18 @@ paths:
           description: |
             The version carries no results (`/problems/network-not-solved`), as
             `GET …/results` answers.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, each derived value is worked out at
+            one label of each dimension, so a read that leaves out a `coordinate` for a
+            dimension answers `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9143,13 +9162,15 @@ paths:
         `GET …/results/derived-values` works out the version's own, and saved
         nowhere. A derived value that cannot be worked out answers its problem in
         place of a value. `is_live` says whether the network is small enough to
-        work out on each pause in typing. Writes nothing.
+        work out on each pause in typing. Writes nothing. `coordinate` is read as
+        `GET …/results/derived-values` reads it.
       parameters:
         - name: version
           in: query
           required: false
           schema: {type: string}
           description: Read this version rather than the one holding the latest results.
+        - $ref: '#/components/parameters/Coordinate'
       requestBody:
         required: true
         content:
@@ -9178,6 +9199,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+            On a network that holds a dimension, each derived value is worked out at
+            one label of each dimension, so a read that leaves out a `coordinate` for a
+            dimension answers `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -11008,6 +11036,9 @@ paths:
         run, so a formula edited since shows on every past run. A derived value
         that cannot be worked out on the run's version, such as one naming a
         measure the server does not keep, answers its problem in place of a value.
+        `coordinate` is read as `GET …/results/derived-values` reads it.
+      parameters:
+        - $ref: '#/components/parameters/Coordinate'
       responses:
         '200':
           description: The derived values.
@@ -11025,6 +11056,18 @@ paths:
             `/problems/run-unfinished`, `/problems/run-cancelled`,
             `/problems/run-wrote-no-results` or `/problems/results-expired`; or its
             version holds no successful solve (`/problems/network-not-solved`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            On a network that holds a dimension, each derived value is worked out at
+            one label of each dimension, so a read that leaves out a `coordinate` for a
+            dimension answers `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -11049,7 +11092,10 @@ paths:
         nothing. A derived value that cannot be worked out answers its problem in
         place of a value, worded and positioned as `…/derived-values:check` words
         it. `is_live` says whether the network is small enough to work out on each
-        pause in typing.
+        pause in typing. `coordinate` is read as `GET …/results/derived-values`
+        reads it.
+      parameters:
+        - $ref: '#/components/parameters/Coordinate'
       requestBody:
         required: true
         content:
@@ -11080,6 +11126,13 @@ paths:
             A validation error (`validation-failed`): the body names no derived
             values, or names another field, a name is blank or repeated ignoring case,
             an expression is empty, or a derived value names another field.
+            On a network that holds a dimension, each derived value is worked out at
+            one label of each dimension, so a read that leaves out a `coordinate` for a
+            dimension answers `label-required`.
+            A `coordinate` that names a dimension the network does not hold answers
+            `unknown-dimension`, and one that names a label its dimension does not hold
+            answers `unknown-label`. A `coordinate` that is not `dimension=key`, and a
+            dimension named twice, answer `validation-failed`.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
