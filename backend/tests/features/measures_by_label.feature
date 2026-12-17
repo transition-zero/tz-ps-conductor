@@ -125,7 +125,7 @@ Feature: Measures of one label
       | /results/measures:query    |
       | /runs/{run}/measures:query |
 
-  Scenario Outline: A derived value that reads a measure of a network with stochastic scenarios is refused, as it names none of them
+  Scenario Outline: A derived value of a network with stochastic scenarios is refused where the request names none of them
     Given the scenarios network is solved
     When the derived value sum(opex(Generator)) is calculated from <path>
     Then the HTTP request answers 422 as application/problem+json with the problem "label-required" naming "'scenario'"
@@ -135,9 +135,9 @@ Feature: Measures of one label
       | /results/derived-values:calculate    |
       | /runs/{run}/derived-values:calculate |
 
-  Scenario Outline: A derived value that reads inputs alone answers on a network with stochastic scenarios
+  Scenario Outline: A derived value that reads inputs alone answers at a stochastic scenario
     Given the scenarios network is solved
-    When the derived value sum(Generator.capital_cost) is calculated from <path>
+    When the derived value sum(Generator.capital_cost) is calculated from <path>?coordinate=scenario=low
     Then the HTTP request answers 200 as application/json
     And the derived value answers 15
 

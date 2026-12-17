@@ -37,7 +37,7 @@ from tz_ps_models.series_table import SeriesIdentity, SeriesSelection
 
 from tz_ps_expressions._checks import is_measure, is_one_name, iterate_built_in_expansions
 from tz_ps_expressions._tree import Expression, iterate_calls, iterate_references
-from tz_ps_expressions.value_source import find_attribute_facts
+from tz_ps_expressions.value_source import find_solved_attribute
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -201,9 +201,25 @@ class VersionValues:
             for reference in iterate_references(part):
                 if not isinstance(reference, Quantity):
                     continue
-                facts = find_attribute_facts(reference, self)
-                if facts is not None and facts.kind is not AttributeKind.INPUT:
+                if self._reads_a_result(reference):
                     raise _build_unlabelled_error(unnamed, reference.position, reference.end)
+
+    def _reads_a_result(self, reference: Quantity) -> bool:
+        """Whether the solve wrote what ``reference`` reads. A variable reads its solved
+        value where these values hold results, and its input where they hide them."""
+        owner = reference.component_type
+        if reference.step is not None:
+            stepped = self.find_attribute(owner, reference.step)
+            if stepped is None or stepped.references is None:
+                return False
+            owner = stepped.references
+        return self._is_output(owner, find_solved_attribute(self, owner, reference.attribute))
+
+    def _is_output(self, component_type: str, attribute: str) -> bool:
+        if self.find_attribute(component_type, attribute) is None:
+            return False
+        declared = self.framework.find_component_type(component_type)
+        return declared is not None and declared.is_output_attribute(attribute)
 
     def _find_member(self, attribute: str) -> str | None:
         """The name ``attribute`` holds its value under at these labels, None where these
@@ -228,7 +244,7 @@ class VersionValues:
         if member is None or facts is None:
             return None
         held = frozenset(name for name in names if name is not None)
-        if facts.kind is not AttributeKind.INPUT:
+        if self._is_output(component_type, attribute):
             return member, held
         kind = component_type.lower()
         return member, frozenset(
