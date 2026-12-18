@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_PORT = 8081
 EXPORT_FOLDER_NAME = "mcp-exports"
+WORKSPACE_FOLDER_NAME = "mcp-workspace"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
 DEFAULT_USAGE_LOOKUP = "https://find.userpilot.io"
 USAGE_EVENTS_ENV_VAR = "TZ_PS_CONDUCTOR_USAGE_EVENTS"

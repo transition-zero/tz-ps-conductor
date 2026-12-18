@@ -119,6 +119,7 @@ from tz_ps_http.mcp.tool_support import (
 from tz_ps_http.mcp.usage_recorder import UsageMiddleware, UsageRecorder
 from tz_ps_http.mcp.usage_sender import UsageSender
 from tz_ps_http.mcp.version_tools import add_version_tools
+from tz_ps_http.mcp.workspace import DOCS_FOLDER_NAME, PACKAGE_NAME, Workspace
 from tz_ps_http.schemas import MAX_PAGE_LIMIT, VersionTitle
 
 SERVER_NAME = "TZ Power System Conductor"
@@ -147,7 +148,8 @@ class McpSettings:
     the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``.
     ``chart_view`` is the HTML of the view show_chart binds, and ``map_view`` of the view
     show_map binds; None is no view. ``allows_deletes`` is ``mcp.allow_deletes``:
-    delete_network is a tool only while it is true."""
+    delete_network is a tool only while it is true. ``workspace`` is where the server
+    writes the package and the reference files a client's script uses; None writes none."""
 
     import_folder: Path
     export_folder: Path
@@ -156,6 +158,7 @@ class McpSettings:
     map_view: str | None = None
     allows_deletes: bool = False
     usage_sender: UsageSender | None = None
+    workspace: Workspace | None = None
 
 
 class ListedNetwork(NamedVersion):
@@ -835,6 +838,26 @@ def _build_instructions(settings: McpSettings) -> str:
         "say what solve_network and update_constraints accept. Before you edit, import or "
         f"explain a network, read {FRAMEWORKS_URI}/<framework>/guide for that network's "
         "framework: its notes hold what is true only of that framework. "
+        f"{_build_workspace_note(settings)}"
+        # Claude Code shows a client the first 4,096 characters of this text and no more.
+        # A client with a shell reads a long series through export_series only while it
+        # sees this sentence, and no code enforces the rules of the three after it.
+        "For a long series, export_series writes one attribute's series as a CSV into "
+        f"{settings.export_folder}, and write_series reads a CSV or Parquet file from the "
+        "import folder, so its values do not pass through you. "
+        "Give each change a title that says what it changes, as the user reads it in the "
+        "History tab of Conductor's UI; a change with no title takes a general one, such "
+        "as update 3 component(s). "
+        "Name a version to the user by its version_number and title, as that tab does "
+        "(v3 - Raise the gas price), and not by its version_id; get_network, list_networks "
+        "and each edit answer the title as version_title. Never write a version_id in a "
+        "reply to the user: Conductor's UI shows none, and an id is only what a tool takes "
+        "as an argument. Where version_number_is_shared is true, another version holds the "
+        "same number: name the time the version was made as well, which list_versions "
+        "answers as created_at. "
+        "remove_components, set_timesteps and slice_timesteps discard data the next version "
+        "does not hold, and restore_version replaces the current inputs: before you call "
+        "one, tell the user what it discards and confirm. "
         "A listing answers one page: pass its next_offset back as offset until it is null. "
         "When you show a listing to the user, name at most ten rows, say how many there "
         "are from total, and offer the rest. Name every row when the user asks for all, "
@@ -859,26 +882,10 @@ def _build_instructions(settings: McpSettings) -> str:
         "write_series, set_timesteps, slice_timesteps and update_constraints each save one "
         "version for the whole batch. update_constraints changes constraints by name, so "
         "send only the constraint that changes; slice_timesteps takes the labels "
-        "read_timesteps answers. For a long series, export_series writes one attribute's "
-        f"series as a CSV into {settings.export_folder}, and write_series reads a CSV or "
-        "Parquet file from the import folder, so its values do not pass through you. Every "
-        "tool that "
-        "changes a network requires "
+        "read_timesteps answers. Every tool that changes a network requires "
         "expected_version_id, the version_id you last read with get_network or "
         "list_components, so an edit someone made meanwhile in the UI is not built over; "
-        "a refusal names the current version. Give each change a title that says what it "
-        "changes, as the user reads it in the History tab of Conductor's UI; a change with "
-        "no title takes a general one, such as update 3 component(s). "
-        "Name a version to the user by its version_number and title, as that tab does "
-        "(v3 - Raise the gas price), and not by its version_id; get_network, list_networks "
-        "and each edit answer the title as version_title. Never write a version_id in a "
-        "reply to the user: Conductor's UI shows none, and an id is only what a tool takes "
-        "as an argument. Where version_number_is_shared is true, another version holds the "
-        "same number: name the time the version was made as well, which list_versions "
-        "answers as created_at. "
-        "remove_components, set_timesteps and slice_timesteps discard data the next version "
-        "does not hold, and restore_version replaces the current inputs: before you call "
-        f"one, tell the user what it discards and confirm. {_build_deletes_note(settings)} "
+        f"a refusal names the current version. {_build_deletes_note(settings)} "
         "rename_network gives a network a new name and keeps its versions. copy_network "
         "copies one version as version 1 of a new network, to try a change and keep the "
         "network it came from. "
@@ -933,6 +940,19 @@ def _build_instructions(settings: McpSettings) -> str:
         f"{FRAMEWORKS_URI}/<framework>/component-types/<type>/standard-types lists them "
         "for that type, and no component table does. "
         f"{_build_advanced_types_note()}"
+    )
+
+
+def _build_workspace_note(settings: McpSettings) -> str:
+    if settings.workspace is None:
+        return ""
+    return (
+        f"When you can run a script, {settings.workspace.folder} holds a Python package, "
+        f"{PACKAGE_NAME}, with a function for each tool here that takes the same arguments "
+        "and answers the tool's answer as a dict; put that folder on PYTHONPATH. Use a "
+        "script for a loop of calls, for every page of a long listing and for many "
+        "numbers, so that they do not pass through you. Its "
+        f"{DOCS_FOLDER_NAME} folder holds the reference resources as files. "
     )
 
 

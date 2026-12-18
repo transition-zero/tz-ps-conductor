@@ -15,12 +15,13 @@ from tz_ps_datawarehouse import StorageConfig
 
 from tz_ps_conductor import get_config
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
-from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS
-from tz_ps_http.mcp.app import build_mcp_app
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
+from tz_ps_http.mcp.app import MCP_PATH, build_mcp_app
 from tz_ps_http.mcp.config import (
     EXPORT_FOLDER_NAME,
     IMPORT_FOLDER_NAME,
     MCP_OWN_PORT,
+    WORKSPACE_FOLDER_NAME,
     McpConfig,
     find_mcp_config,
     find_usage_app_token,
@@ -28,10 +29,12 @@ from tz_ps_http.mcp.config import (
     validate_import_folder,
 )
 from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
+from tz_ps_http.mcp.served_url import SERVED_URL_FILENAME
 from tz_ps_http.mcp.server import McpSettings
 from tz_ps_http.mcp.usage_channel import SERVER_PAGE, ChannelSettings, UsageChannel
 from tz_ps_http.mcp.usage_identity import read_usage_user_id
 from tz_ps_http.mcp.usage_sender import UsageSender, is_secure_endpoint
+from tz_ps_http.mcp.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +89,20 @@ def build_mcp_settings(chart_view: str | None = None, map_view: str | None = Non
         allows_deletes=config.allow_deletes,
         map_view=map_view,
         usage_sender=build_usage_sender(config, storage.state_path),
+        workspace=Workspace(
+            folder=root / WORKSPACE_FOLDER_NAME,
+            served_url_record=storage.state_path / SERVED_URL_FILENAME,
+            url=f"http://127.0.0.1:{MCP_OWN_PORT}{MCP_PATH}" if config.own_port else None,
+            configured_url=_build_configured_url(get_config(HttpServerConfig)),
+        ),
     )
+
+
+def _build_configured_url(http_server: HttpServerConfig) -> str | None:
+    if http_server.port == 0:
+        return None
+    host = f"[{http_server.host}]" if ":" in http_server.host else http_server.host
+    return f"http://{host}:{http_server.port}{MCP_PATH}"
 
 
 def build_usage_sender(config: McpConfig, state_path: Path) -> UsageSender | None:
