@@ -61,6 +61,16 @@ def _is_switched_on(component: ComponentModel, switch: str) -> bool:
     return bool(parameter.values[0])
 
 
+_CONSTRAINT_EXAMPLES = (
+    "sum(Generator.p_nom) <= 2000",
+    'sum(Generator[carrier="wind"].p_nom) >= 500',
+    'sum(Generator[carrier in ("gas", "coal")].p) <= 1e6',
+    'sum(Generator[bus="DE"].p, over=day) <= 24000',
+    'sum(Line["DE-FR", "FR-DE"].p0, over=rolling(24)) <= 5000',
+    'sum(Generator[carrier="solar"].p_nom) - 2 * sum(Generator[carrier="wind"].p_nom) >= 0',
+)
+
+
 class PyPSAFramework(Framework):
     @property
     def name(self) -> str:
@@ -161,6 +171,10 @@ class PyPSAFramework(Framework):
     @property
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
+
+    @property
+    def constraint_examples(self) -> tuple[str, ...]:
+        return _CONSTRAINT_EXAMPLES
 
     @property
     def measures(self) -> tuple[Measure, ...]:

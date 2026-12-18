@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
 
@@ -476,10 +477,10 @@ def test_a_framework_without_chart_filters_refuses_a_filtered_chart(
     assert "acme-fw does not support chart filters" in _text(result)
 
 
-def test_the_expression_s_description_holds_each_framework_s_own_measures_and_charts(
+def test_the_expressions_resource_holds_each_framework_s_own_measures_and_charts(
     register_stub_framework: Callable[..., Framework],
     monkeypatch: pytest.MonkeyPatch,
-    read_tools: Callable[[], dict[str, Tool]],
+    ask_mcp: Callable[[Callable[[Client], Awaitable[Any]]], Any],
 ) -> None:
     # Arrange
     acme = register_stub_framework("acme-fw")
@@ -501,16 +502,22 @@ def test_the_expression_s_description_holds_each_framework_s_own_measures_and_ch
     )
     monkeypatch.setattr(type(acme), "view_presets", presets)
 
+    async def read(client: Client) -> Any:
+        [content] = (
+            await client.read_resource("conductor://frameworks/acme-fw/expressions")
+        ).contents
+        assert isinstance(content, TextResourceContents)
+        return json.loads(content.text)
+
     # Act
-    schema = read_tools()["show_chart"].input_schema
+    resource = ask_mcp(read)
 
     # Assert
-    description = schema["properties"]["expression"]["description"]
-    assert (
-        "acme-fw: measures sunshine; Output by zone = mean of Panel.output by zone; "
-        "Reduced = mean of Panel.output by zone, over_time mean."
-    ) in description
-    assert "Installed capacity by carrier = sum of Generator.p_nom by carrier" in description
+    assert [measure["name"] for measure in resource["measures"]] == ["sunshine"]
+    assert resource["chart_examples"] == [
+        "Output by zone = mean of Panel.output by zone",
+        "Reduced = mean of Panel.output by zone, over_time mean",
+    ]
 
 
 @pytest.mark.usefixtures("three_node")

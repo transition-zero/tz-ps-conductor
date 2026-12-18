@@ -33,7 +33,7 @@ With the 30 tools of #2958, the server then holds 31.
 It builds one `ValueQuery` and calls `Project.read_grouped_values`.
 The server draws nothing: the tool answers numbers, and the view decides the pixels.
 
-- `expression` is a formula of the expression language, such as `Generator.p_nom` or `supply(Generator)`.
+- `expression` is a formula of the expression language, such as `Generator.p_nom` or `supply(Generator)`. Its description is one sentence that names the `expressions` resource, which holds the grammar, the functions, each framework's measures and formulas from its chart presets, so the tool list does not carry them.
 - `group_by` holds up to three keys. Their order decides the chart: the x axis, the colour, then one panel for each value. `time` is allowed only first.
 - `chart_type` is one of the eight types the chart system draws. A stacked type with `sum` asks for values split by sign, as the Visualisation tab does.
 - A `pie` takes one key that is not `time`, as the Visualisation tab offers. Any other `group_by` is refused, because the chart system draws a pie's slices from its first key alone.

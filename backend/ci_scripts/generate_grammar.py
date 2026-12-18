@@ -2,8 +2,8 @@
 
 Runs the ANTLR tool jar with Java; ``make grammar`` fetches the jar and checks its
 checksum first. The refusal table and the function table, ``messages.json`` and
-``functions.json`` in ``contracts/grammar/``, are copied beside the parser so that the
-wheel carries them. The output is committed and never hand-edited.
+``functions.json`` in ``contracts/grammar/``, and the grammar itself are copied beside the
+parser so that the wheel carries them. The output is committed and never hand-edited.
 
 Usage:
     make grammar        # (re)generate the parser
@@ -23,7 +23,7 @@ from pathlib import Path
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 GRAMMAR_DIR = BACKEND_DIR.parent / "contracts" / "grammar"
 GRAMMAR = "Expression.g4"
-TABLES = ("messages.json", "functions.json")
+COPIED = (GRAMMAR, "messages.json", "functions.json")
 OUTPUT = BACKEND_DIR / "libs" / "tz_ps_expressions" / "src" / "tz_ps_expressions" / "_generated"
 
 
@@ -51,8 +51,8 @@ def write_parser(jar: Path, destination: Path) -> None:
         for generated in sorted(Path(scratch).glob("*.py")):
             shutil.copyfile(generated, destination / generated.name)
     (destination / "__init__.py").write_text("")
-    for table in TABLES:
-        shutil.copyfile(GRAMMAR_DIR / table, destination / table)
+    for copied in COPIED:
+        shutil.copyfile(GRAMMAR_DIR / copied, destination / copied)
 
 
 def list_drift(expected: Path, committed: Path) -> list[str]:

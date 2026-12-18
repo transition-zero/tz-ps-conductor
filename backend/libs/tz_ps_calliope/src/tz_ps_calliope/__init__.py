@@ -39,6 +39,12 @@ from tz_ps_calliope.run_warnings import build_run_warnings
 from tz_ps_calliope.solve_options import CALLIOPE_SOLVE_OPTIONS
 from tz_ps_calliope.starting_views import read_starting_views
 
+_CONSTRAINT_EXAMPLES = (
+    "sum(TechNode.flow_cap) <= 5000",
+    'sum(Tech[techs="ccgt"].flow_out, over=month) <= 1e5',
+    'sum(TechNode[nodes="region1", techs="pv"].flow_cap) >= 100',
+)
+
 
 class CalliopeFramework(Framework):
     @property
@@ -68,6 +74,10 @@ class CalliopeFramework(Framework):
     @property
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
+
+    @property
+    def constraint_examples(self) -> tuple[str, ...]:
+        return _CONSTRAINT_EXAMPLES
 
     @property
     def measure_keys(self) -> Mapping[str, tuple[str, ...]]:

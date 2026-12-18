@@ -58,6 +58,19 @@ def _load_table() -> Mapping[str, Any]:
     return cast(Mapping[str, Any], json.loads(text))
 
 
+def read_grammar() -> str:
+    return files("tz_ps_expressions._generated").joinpath("Expression.g4").read_text("utf-8")
+
+
+def list_function_signatures() -> tuple[FunctionSignature, ...]:
+    """Every function of the language, in the order the table declares them; no alias."""
+    return tuple(
+        signature
+        for name in _load_table()["functions"]
+        if (signature := find_function(name)) is not None
+    )
+
+
 def normalise_function_name(name: str) -> str:
     """An alias is a function's old name, kept so that saved expressions still read."""
     return cast(str, _load_table()["aliases"].get(name, name))
