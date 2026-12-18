@@ -66,7 +66,10 @@ export interface WelcomeOptions {
 		"view" | "save" | "saveNow" | "saveWhenFinished" | "addGurobi"
 	>;
 	readonly preferences: Pick<Preferences, "welcomeShown">;
-	readonly productTips: Pick<ProductTips, "hasToken" | "isOn" | "choose">;
+	readonly productTips: Pick<
+		ProductTips,
+		"hasToken" | "isOn" | "choose" | "stageForLaunch" | "dropStagedForLaunch"
+	>;
 	readonly home: string;
 	/** A native message box; resolves the index of the button pressed. */
 	ask(options: MessageBoxOptions): Promise<number>;
@@ -246,6 +249,7 @@ export class Welcome {
 			try {
 				preferences.welcomeShown = true;
 				this.#chooseUsageData();
+				this.#staged = {};
 			} catch (error) {
 				try {
 					preferences.welcomeShown = false;
@@ -267,10 +271,17 @@ export class Welcome {
 		}
 		let result: WelcomeApply;
 		let replaced: boolean;
+		// Staged and not kept: the restart's launch reads it, so an apply that rolls back
+		// leaves the saved choice for the backend its rollback starts.
+		const { usageData } = this.#staged;
+		if (usageData !== undefined) {
+			this.#options.productTips.stageForLaunch(usageData);
+		}
 		try {
 			preferences.welcomeShown = true;
 			({ result, replaced } = await this.#save(settings));
 		} catch (error) {
+			this.#options.productTips.dropStagedForLaunch();
 			try {
 				// Resets in memory even when the file cannot be written.
 				preferences.welcomeShown = false;
@@ -283,7 +294,9 @@ export class Welcome {
 			result.outcome === "stopped"
 		) {
 			this.#chooseUsageData();
+			this.#staged = {};
 		} else {
+			this.#options.productTips.dropStagedForLaunch();
 			try {
 				preferences.welcomeShown = false;
 			} catch {}
@@ -304,7 +317,6 @@ export class Welcome {
 		if (usageData !== undefined) {
 			this.#options.productTips.choose(usageData);
 		}
-		this.#staged = {};
 	}
 
 	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when
@@ -350,7 +362,7 @@ export class Welcome {
 	} {
 		const changed: Partial<Record<keyof OwnedSettings, unknown>> = {};
 		const labels: string[] = [];
-		const { folder, gurobi, aiClients } = this.#staged;
+		const { folder, gurobi, aiClients, usageData } = this.#staged;
 		if (folder !== undefined && folder !== storage.folder) {
 			changed["storage.root_path"] = folder;
 			labels.push(`Data folder: ${this.#display(folder)}`);
@@ -363,6 +375,15 @@ export class Welcome {
 		if (aiClients !== undefined && aiClients !== settings["mcp.enabled"]) {
 			changed["mcp.enabled"] = aiClients;
 			labels.push(`AI agents: ${aiClients ? "on" : "off"}`);
+		}
+		// No owned key carries it: the backend reads the choice from its environment, so
+		// the label is here to make the restart that applies it one the user agrees to.
+		if (
+			this.#options.productTips.hasToken &&
+			usageData !== undefined &&
+			usageData !== this.#options.productTips.isOn
+		) {
+			labels.push(`Usage data: ${usageData ? "on" : "off"}`);
 		}
 		return { settings: changed as Partial<OwnedSettings>, labels };
 	}

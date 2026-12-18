@@ -116,10 +116,21 @@ export type PendingListener = (
 /** `window.settings` on the settings page. A change set holds only the keys the user
  * changed; a key present as `undefined` removes it from the document. */
 export interface SettingsBridge {
-	/** `productTips` is a desktop preference, outside the config document. */
-	view(): Promise<SettingsView & { readonly productTips: boolean }>;
-	/** Takes effect at once, with no restart. */
+	/** `productTips` is a desktop preference, outside the config document.
+	 * `canSendUsageEvents` is whether the backend sends MCP usage events of its own while
+	 * `productTips` is on, which needs a token this build or the shell carries. */
+	view(): Promise<
+		SettingsView & {
+			readonly productTips: boolean;
+			readonly canSendUsageEvents: boolean;
+		}
+	>;
+	/** Takes effect at once, for a choice no backend launch reads. */
 	setProductTips(on: boolean): Promise<void>;
+	/** Hands the choice to the next backend launch, which a save then restarts. The save
+	 * keeps the choice, or drops it when it does not restart, so the page and the backend
+	 * never hold different choices. */
+	stageProductTips(on: boolean): Promise<void>;
 	check(changes: Partial<OwnedSettings>): Promise<SettingsCheck>;
 	/** Asks first while solves are queued or running. */
 	save(changes: Partial<OwnedSettings>): Promise<SaveResult>;

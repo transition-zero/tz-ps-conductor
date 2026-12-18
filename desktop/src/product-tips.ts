@@ -84,6 +84,7 @@ export class ProductTips {
 	readonly #onChange: (token: string | undefined) => void;
 	#stopped = false;
 	#startFailure: StartStage | undefined;
+	#stagedForLaunch: boolean | undefined;
 
 	constructor(
 		token: string | undefined,
@@ -107,6 +108,25 @@ export class ProductTips {
 		return !this.#stopped && this.#choices.productTips
 			? this.#token
 			: undefined;
+	}
+
+	/** Stages the choice the next backend launch reads, for an apply that restarts the
+	 * backend to give it that choice before `choose` keeps it. */
+	stageForLaunch(on: boolean): void {
+		this.#stagedForLaunch = on;
+	}
+
+	dropStagedForLaunch(): void {
+		this.#stagedForLaunch = undefined;
+	}
+
+	/** The staged choice, or the saved one when none is staged. One staged choice reaches
+	 * one launch, so a launch an apply did not reach, such as the one a rollback starts,
+	 * reads the saved choice. */
+	takeChoiceForLaunch(): boolean {
+		const staged = this.#stagedForLaunch;
+		this.#stagedForLaunch = undefined;
+		return staged ?? this.#choices.productTips;
 	}
 
 	choose(on: boolean): void {

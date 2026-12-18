@@ -14,6 +14,7 @@ import type { InstallProgress } from "../gurobi.ts";
 import type { ProductTips } from "../product-tips.ts";
 import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
+import { StagedTips } from "./staged-tips.ts";
 
 const PAGE = path.join(import.meta.dirname, "index.html");
 const PAGE_URL = pathToFileURL(PAGE).href;
@@ -38,7 +39,11 @@ export class SettingsWindow {
 
 	constructor(
 		controller: SettingsController,
-		productTips: Pick<ProductTips, "isOn" | "choose">,
+		productTips: Pick<
+			ProductTips,
+			"isOn" | "choose" | "stageForLaunch" | "dropStagedForLaunch"
+		>,
+		canSendUsageEvents: boolean,
 		logDirectory: () => string,
 		icon?: string,
 	) {
@@ -56,6 +61,7 @@ export class SettingsWindow {
 			fromPage(async () => ({
 				...(await controller.view()),
 				productTips: productTips.isOn,
+				canSendUsageEvents,
 			})),
 		);
 		ipcMain.handle(
@@ -63,6 +69,15 @@ export class SettingsWindow {
 			fromPage((on) => {
 				if (typeof on === "boolean") {
 					productTips.choose(on);
+				}
+			}),
+		);
+		const stagedTips = new StagedTips(productTips);
+		ipcMain.handle(
+			"settings:stage-product-tips",
+			fromPage((on) => {
+				if (typeof on === "boolean") {
+					stagedTips.stage(on);
 				}
 			}),
 		);
@@ -74,18 +89,24 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:save",
-			fromPage((changes) => controller.save(changes as Partial<OwnedSettings>)),
+			fromPage(async (changes) =>
+				stagedTips.settle(controller.save(changes as Partial<OwnedSettings>)),
+			),
 		);
 		ipcMain.handle(
 			"settings:save-now",
-			fromPage((changes) =>
-				controller.saveNow(changes as Partial<OwnedSettings>),
+			fromPage(async (changes) =>
+				stagedTips.settle(
+					controller.saveNow(changes as Partial<OwnedSettings>),
+				),
 			),
 		);
 		ipcMain.handle(
 			"settings:save-when-finished",
-			fromPage((changes) =>
-				controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+			fromPage(async (changes) =>
+				stagedTips.settle(
+					controller.saveWhenFinished(changes as Partial<OwnedSettings>),
+				),
 			),
 		);
 		ipcMain.handle(

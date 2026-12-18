@@ -36,7 +36,11 @@ import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
 import { QuitSequence } from "./quitting.ts";
 import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
-import { findPython, readSettings } from "./settings.ts";
+import {
+	findPython,
+	readSettings,
+	USAGE_APP_TOKEN_VARIABLE,
+} from "./settings.ts";
 import {
 	type GurobiOptions,
 	SettingsController,
@@ -114,13 +118,41 @@ function run(): void {
 		home: homedir(),
 		platform: process.platform,
 	};
-	const settings = readSettings(process.env, {
-		...installation,
-		loginPath: pathCache(
-			path.join(app.getPath("userData"), LOGIN_PATH_FILE),
-			app.getVersion(),
-		),
+	const preferences = new Preferences(
+		path.join(app.getPath("userData"), "preferences.json"),
+		app.getVersion(),
+	);
+	// One read for the page and the backend, so neither sends from a build the release
+	// workflow stamped no token into.
+	const usageToken = readUserpilotToken(app.getAppPath());
+	let window: BrowserWindow | undefined;
+	const productTips = new ProductTips(usageToken, preferences, (token) => {
+		// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
+		if (token === undefined) {
+			// Not loadingBackend: a committed page reads the token before its load finishes.
+			if (window && isBackend(window.webContents.getURL())) {
+				window.webContents.reload();
+			}
+		} else {
+			window?.webContents.send("product-tips:token", token);
+		}
 	});
+	// A choice the user changes reaches the backend only when it launches again, so the
+	// settings page offers no instant save while either variable can reach it.
+	const canSendUsageEvents =
+		usageToken !== undefined ||
+		process.env[USAGE_APP_TOKEN_VARIABLE] !== undefined;
+	const settings = readSettings(
+		process.env,
+		{
+			...installation,
+			loginPath: pathCache(
+				path.join(app.getPath("userData"), LOGIN_PATH_FILE),
+				app.getVersion(),
+			),
+		},
+		{ token: usageToken, takeChoice: () => productTips.takeChoiceForLaunch() },
+	);
 	const desktopLog = new LogFile(() => settings.desktopLog);
 	const log = (message: string) => {
 		console.log(message);
@@ -137,32 +169,12 @@ function run(): void {
 	}
 	const solversFolder = path.join(app.getPath("userData"), SOLVERS_FOLDER);
 	sweepSolversAtStartUp(process.env, homedir(), solversFolder);
-	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let backendUrl: string | undefined;
 	let applyingSettings = false;
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
-	const preferences = new Preferences(
-		path.join(app.getPath("userData"), "preferences.json"),
-		app.getVersion(),
-	);
-	const productTips = new ProductTips(
-		readUserpilotToken(app.getAppPath()),
-		preferences,
-		(token) => {
-			// Userpilot cannot be unloaded from a page, so turning it off reloads the page.
-			if (token === undefined) {
-				// Not loadingBackend: a committed page reads the token before its load finishes.
-				if (window && isBackend(window.webContents.getURL())) {
-					window.webContents.reload();
-				}
-			} else {
-				window?.webContents.send("product-tips:token", token);
-			}
-		},
-	);
 	const updater = createUpdater(desktopLog);
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
@@ -281,6 +293,7 @@ function run(): void {
 	const settingsWindow = new SettingsWindow(
 		settingsController,
 		productTips,
+		canSendUsageEvents,
 		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
 	);

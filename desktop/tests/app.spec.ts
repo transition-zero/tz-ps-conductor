@@ -36,6 +36,7 @@ import {
 	BACKEND_VARIABLE,
 	CONFIG_VARIABLE,
 	ROOT_VARIABLE,
+	USAGE_APP_TOKEN_VARIABLE,
 } from "../src/settings.ts";
 import {
 	GITHUB_VARIABLE,
@@ -3336,7 +3337,12 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 
 test("Share usage data is on until turned off, which saves at once and restarts nothing", async () => {
 	// Arrange
-	const { app, userData, backendPids } = await launchOnFakeBackend({});
+	// No token, as a local, pull request or nightly build has none: a release build carries
+	// one, and the test below covers that.
+	const { app, userData, backendPids } = await launchOnFakeBackend(
+		{},
+		{ [NO_USERPILOT_VARIABLE]: "1" },
+	);
 	const pids = backendPids();
 	const settings = await openSettings(app, "Diagnostics");
 	const tips = settings.getByRole("checkbox", {
@@ -3354,6 +3360,33 @@ test("Share usage data is on until turned off, which saves at once and restarts 
 	).toMatchObject({ productTips: false });
 	expect(readSettingsFile()).toEqual({});
 	expect(backendPids()).toEqual(pids);
+	await app.close();
+});
+
+test("Share usage data off restarts the backend where it can send usage events itself", async () => {
+	// Arrange
+	const { app, userData, backendPids } = await launchOnFakeBackend(
+		{},
+		{ [USAGE_APP_TOKEN_VARIABLE]: "NX-test-token" },
+	);
+	const pids = backendPids();
+	const settings = await openSettings(app, "Diagnostics");
+	const tips = settings.getByRole("checkbox", {
+		name: "Share usage data with TransitionZero and our analytics provider",
+	});
+	await expect(tips).toBeChecked();
+
+	// Act
+	await tips.uncheck();
+	await saveSettings(app, settings);
+
+	// Assert
+	await expect.poll(() => backendPids()).not.toEqual(pids);
+	expect(
+		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+	).toMatchObject({ productTips: false });
+	// The restart applies the choice, and writes no key into the user's own document.
+	expect(readSettingsFile()).toEqual({});
 	await app.close();
 });
 

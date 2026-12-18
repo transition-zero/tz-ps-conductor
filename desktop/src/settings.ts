@@ -25,6 +25,8 @@ import type { BackendCommand, BackendLaunch } from "./supervisor.ts";
 
 export const BACKEND_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_BACKEND";
 export const ROOT_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_ROOT";
+export const USAGE_EVENTS_VARIABLE = "TZ_PS_CONDUCTOR_USAGE_EVENTS";
+export const USAGE_APP_TOKEN_VARIABLE = "TZ_PS_CONDUCTOR_USAGE_APP_TOKEN";
 export { CONFIG_VARIABLE };
 
 const DEFAULT_BACKEND = "tz-ps-conductor";
@@ -45,6 +47,12 @@ export interface DesktopSettings {
 	readonly desktopLog: string;
 }
 
+export interface UsageEvents {
+	readonly token: string | undefined;
+	/** The choice this launch sends under, taken once for each launch. */
+	takeChoice(): boolean;
+}
+
 export interface Installation {
 	/** Where electron-builder puts `extraResources`: `process.resourcesPath`. */
 	readonly resourcesPath: string;
@@ -61,6 +69,7 @@ export interface Installation {
 export function readSettings(
 	env: NodeJS.ProcessEnv,
 	installation: Installation,
+	usageEvents?: UsageEvents,
 ): DesktopSettings {
 	const program = findBackendProgram(env, installation);
 	const root = env[ROOT_VARIABLE] || undefined;
@@ -134,6 +143,25 @@ export function readSettings(
 			env: { ...backendEnv, [CONFIG_VARIABLE]: JSON.stringify(configured) },
 		};
 	};
+	// The choice governs whatever the build carries: a no removes both variables, so a
+	// value the launching shell set cannot send events the user refused, and a yes adds
+	// them only from a stamped token. A build with no stamped token therefore sends only
+	// what the shell set, which is how these are tried by hand.
+	const withUsageEvents = (launchEnv: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+		if (usageEvents === undefined) {
+			return launchEnv;
+		}
+		if (!usageEvents.takeChoice()) {
+			return withoutUsageVariables(launchEnv, installation.platform);
+		}
+		return usageEvents.token === undefined
+			? launchEnv
+			: {
+					...launchEnv,
+					[USAGE_EVENTS_VARIABLE]: "true",
+					[USAGE_APP_TOKEN_VARIABLE]: usageEvents.token,
+				};
+	};
 	// The running backend keeps writing the file it was started with until it restarts.
 	let launchedLogFile: string | undefined;
 	return {
@@ -146,7 +174,7 @@ export function readSettings(
 			return {
 				command: program.command,
 				args: [...program.args, ...serve, ...args],
-				env,
+				env: withUsageEvents(env),
 				cwd: startingFolder(document),
 			};
 		},
@@ -165,6 +193,26 @@ export function readSettings(
 			);
 		},
 	};
+}
+
+/** Windows environment names ignore case, and Python upper-cases them, so a name the shell
+ * spelled in any case would otherwise survive the user's no. */
+function withoutUsageVariables(
+	launchEnv: NodeJS.ProcessEnv,
+	platform: NodeJS.Platform,
+): NodeJS.ProcessEnv {
+	const refused = { ...launchEnv };
+	const names = [USAGE_EVENTS_VARIABLE, USAGE_APP_TOKEN_VARIABLE];
+	for (const name of Object.keys(refused)) {
+		const matches =
+			platform === "win32"
+				? names.some((usage) => usage.toUpperCase() === name.toUpperCase())
+				: names.includes(name);
+		if (matches) {
+			delete refused[name];
+		}
+	}
+	return refused;
 }
 
 /** What runs `tz-ps-conductor`, with the arguments that come before its subcommand:
