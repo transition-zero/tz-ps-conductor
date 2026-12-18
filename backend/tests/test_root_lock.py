@@ -135,6 +135,49 @@ def test_a_backend_that_fails_to_lock_closes_the_lock_file(
     assert [lock_file.closed for lock_file in opened] == [True]
 
 
+def test_a_lock_waits_for_the_os_to_release_the_lock_of_a_holder_that_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    attempts: list[int] = []
+
+    def _lock_on_the_third_attempt(fileno: int) -> None:
+        attempts.append(fileno)
+        if len(attempts) < 3:
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(root_lock, "_lock", _lock_on_the_third_attempt)
+    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", TIMEOUT_SECONDS)
+
+    # Act
+    lock = RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    lock.stop()
+    assert len(attempts) == 3
+
+
+def test_a_lock_refuses_a_root_whose_lock_outlasts_the_wait_for_its_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    attempts: list[int] = []
+
+    def _refuse(fileno: int) -> None:
+        attempts.append(fileno)
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(root_lock, "_lock", _refuse)
+    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", 0.2)
+
+    # Act
+    with pytest.raises(StorageRootInUseError):
+        RootLock(tmp_path, tmp_path / "state")
+
+    # Assert
+    assert len(attempts) > 1
+
+
 def test_a_lock_names_the_executor_of_a_holder_that_ended_without_its_stop(
     children: _Children, tmp_path: Path
 ) -> None:

@@ -1040,7 +1040,9 @@ reason `retries_exhausted`.
   storage root, with a `POSTGRESQL` warehouse too:
   - **The root lock.** `start_root_lock()` takes an exclusive lock on
     `<root_path>/state/conductor.lock` for every warehouse kind. A second process raises
-    `StorageRootInUseError`, and `serve` exits with code 4.
+    `StorageRootInUseError`, and `serve` exits with code 4. On Windows it first waits up to
+    five seconds for the lock, because Windows frees the lock of a process that crashed
+    some time after the process ends.
   - **The DBOS system database.** With a warehouse other than `POSTGRESQL`, it is a SQLite
     file on one machine. Only the process that owns it can launch DBOS, so use
     `--workers 1`.
