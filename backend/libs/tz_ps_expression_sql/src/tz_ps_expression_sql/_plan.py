@@ -27,6 +27,7 @@ from tz_ps_expressions import (
     Number,
     Operation,
     Operator,
+    UnlabelledReadError,
     ValueSource,
     calculate_hours,
     find_declared,
@@ -628,8 +629,12 @@ def build_aggregate_plan(
     if isinstance(facts, LabelFacts):
         try:
             facts = facts.build_at_labels_of(expression)
-        except ConstraintCheckError as unlabelled:
-            return UnsupportedPart(unlabelled.message, unlabelled.position, unlabelled.end)
+        except UnlabelledReadError as unlabelled:
+            return UnsupportedPart(
+                unlabelled.message, unlabelled.position, unlabelled.end, unlabelled.dimension
+            )
+        except ConstraintCheckError as refused:
+            return UnsupportedPart(refused.message, refused.position, refused.end)
     try:
         if isinstance(expression, Call) and reduced:
             return _build_plan(expression.function, expression.arguments[0], expression, facts)

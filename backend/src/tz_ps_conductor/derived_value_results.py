@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -22,7 +22,6 @@ from tz_ps_expressions import (
     ParsedConstraint,
     RunValuesReader,
     Sense,
-    UnlabelledReadError,
     VersionValues,
     build_constraint_shape,
     build_derived_shape,
@@ -122,23 +121,6 @@ def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValu
         f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
         "cannot be read from it"
     )
-
-
-def find_unlabelled_dimension(
-    formulas: Iterable[str], values: VersionValues, problem: str
-) -> str | None:
-    """The dimension a formula of ``formulas`` must name a label of, where ``problem`` is the
-    plan's refusal of that formula for naming none. None for every other refusal, so a
-    formula with a problem of its own reports that problem."""
-    for formula in formulas:
-        try:
-            values.build_at_labels_of(parse_derived_value(formula))
-        except UnlabelledReadError as unlabelled:
-            if unlabelled.message == problem:
-                return unlabelled.dimension
-        except (ConstraintSyntaxError, ConstraintCheckError):
-            continue
-    return None
 
 
 def build_derived_value_results(

@@ -90,6 +90,7 @@ from tz_ps_conductor.errors import (
     InvalidValueQueryError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    UnlabelledFormulaError,
 )
 from tz_ps_conductor.expression_checks import (
     has_result_reference,
@@ -150,10 +151,7 @@ def read_value_plan(
     and refuses a read or an answer too large to make."""
     validate_value_query(query)
     source = _Source(stored, values, plans)
-    formulas = tuple(
-        _build_planned_formula(source, alone, position)
-        for position, alone in _list_formula_queries(query)
-    )
+    formulas = tuple(_plan_formulas(source, query))
     shared = _find_shared_shape(formulas, query)
     if shared is not None:
         validate_answer_size(*shared)
@@ -263,6 +261,21 @@ class PlannedValues(NamedTuple):
     the key this plan's answer is stored and found under, and the write is guarded on it."""
 
 
+def _plan_formulas(source: _Source, query: ValueQuery) -> list[_PlannedFormula]:
+    """Raises UnlabelledFormulaError only where no formula has a problem of its own, so the
+    answer does not depend on the order the formulas are sent in."""
+    planned: list[_PlannedFormula] = []
+    unlabelled: UnlabelledFormulaError | None = None
+    for position, alone in _list_formula_queries(query):
+        try:
+            planned.append(_build_planned_formula(source, alone, position))
+        except UnlabelledFormulaError as refusal:
+            unlabelled = unlabelled or refusal
+    if unlabelled is not None:
+        raise unlabelled
+    return planned
+
+
 def _list_formula_queries(query: ValueQuery) -> list[tuple[int | None, ValueQuery]]:
     if not query.expressions:
         return [(None, query)]
@@ -291,6 +304,12 @@ def _build_planned_formula(
 def _locate_formula(position: int | None) -> Iterator[None]:
     try:
         yield
+    except UnlabelledFormulaError as refusal:
+        if position is None:
+            raise
+        raise UnlabelledFormulaError(
+            refusal.problems, refusal.dimension, f"expressions.{position}"
+        ) from refusal
     except InvalidFormulaError as refusal:
         if position is None:
             raise
@@ -542,9 +561,10 @@ def _build_unanswerable(
     a request no plan carries both fail here."""
     plan = _build_plan(expression, values, query)
     if isinstance(plan, UnsupportedPart):
-        return InvalidFormulaError(
-            (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
-        )
+        problems = (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
+        if plan.unlabelled_dimension is not None:
+            return UnlabelledFormulaError(problems, plan.unlabelled_dimension)
+        return InvalidFormulaError(problems)
     if query.aggregate is Aggregate.COUNT:
         return InvalidValueQueryError("aggregate", "the formula has no components to count")
     return InvalidValueQueryError("group_by", "the formula has no components to group")

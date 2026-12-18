@@ -373,3 +373,71 @@ Feature: Formulas of one label
       | sum(Generator[marginal_cost > 80].p_nom_opt) | low  | 0     |
       | sum(Generator[marginal_cost > 50].p_nom_opt) | low  | 1     |
       | sum(Generator[capital_cost >= 0].p_nom_opt)  | high | 6     |
+
+  Scenario Outline: A derived value reads the plain series of a component that holds no member beside one that holds a member
+    Given the gas price Generator "gas" has a p_max_pu of [0.5, 0.5, 0.5, 0.5]
+    And in "high" the gas price Generator "solar" has a p_max_pu of [0.0, 0.25, 0.5, 0.1]
+    And the scenarios network is solved
+    When the derived value sum(Generator.p_max_pu) is calculated from <path>?coordinate=scenario=<key>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers <total>
+
+    Examples:
+      | path                                 | key  | total |
+      | /results/derived-values:calculate    | low  | 3.7   |
+      | /results/derived-values:calculate    | high | 2.85  |
+      | /runs/{run}/derived-values:calculate | low  | 3.7   |
+      | /runs/{run}/derived-values:calculate | high | 2.85  |
+
+  Scenario Outline: A values query reads the plain series of a component that holds no member beside one that holds a member
+    Given the gas price Generator "gas" has a p_max_pu of [0.5, 0.5, 0.5, 0.5]
+    And in "high" the gas price Generator "solar" has a p_max_pu of [0.0, 0.25, 0.5, 0.1]
+    And the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(Generator[scenario=\"<key>\"].p_max_pu)"} is sent
+    Then the HTTP request answers 200 as application/json
+    And the values body answers the one value <total>
+
+    Examples:
+      | key  | total |
+      | low  | 3.7   |
+      | high | 2.85  |
+
+  Scenario Outline: A filter on a result is refused in a read at a stochastic scenario
+    Given the scenarios network is solved
+    When the derived value sum(Generator[p_nom_opt > 0].p_nom_opt) is calculated from <path>?coordinate=scenario=<key>
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers a problem that names "a filter cannot compare the result `p_nom_opt`"
+
+    Examples:
+      | path                                 | key  |
+      | /results/derived-values:calculate    | low  |
+      | /results/derived-values:calculate    | high |
+      | /runs/{run}/derived-values:calculate | low  |
+      | /runs/{run}/derived-values:calculate | high |
+
+  Scenario: A values query refuses a filter on a result at the stochastic scenario its formula names
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expression": "sum(Generator[scenario=\"high\", p_nom_opt > 0].p_nom_opt)"} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "cannot be filtered by `p_nom_opt`"
+
+  Scenario: A solved network in memory refuses a filter on a result at the stochastic scenario its formula names
+    Given the scenarios network is solved
+    When the solved network works out sum(Generator[scenario="high", p_nom_opt > 0].p_nom_opt)
+    Then the library refuses the formula with a problem that names "cannot be filtered by `p_nom_opt`"
+
+  Scenario: A filter on a result still answers on a network with no dimension
+    Given the gas price network "plain" with no stochastic scenarios
+    And the scenarios network is solved
+    When the derived value sum(Generator[p_nom_opt > 0].p_nom_opt) is calculated from /results/derived-values:calculate
+    Then the HTTP request answers 200 as application/json
+    And the derived value answers 6
+
+  Scenario Outline: A values query of several formulas answers a formula's own problem before a missing label in either order
+    Given the scenarios network is solved
+    When the measures query POST /values:query {"expressions": [<formulas>], "group_by": ["component"]} is sent
+    Then the HTTP request answers 422 as application/problem+json with the problem "invalid-derived-values" naming "`opex` takes components"
+
+    Examples:
+      | formulas                           |
+      | "Generator.p", "opex(Generator.p)" |
+      | "opex(Generator.p)", "Generator.p" |

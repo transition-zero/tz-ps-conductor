@@ -377,14 +377,21 @@ class UnknownLabelError(ModelsError):
 
 
 class LabelRequiredError(ModelsError):
-    """``attribute`` is None for a read of every result of a version."""
+    """``attribute`` is None for a read that names no attribute: every result of a version,
+    its measures, or its derived values."""
 
     def __init__(self, attribute: str | None, dimension: str) -> None:
-        subject = "a result" if attribute is None else repr(attribute)
-        super().__init__(
-            f"{subject} has no value of its own, so a read of it must name a label of the "
-            f"dimension {dimension!r}"
-        )
+        if attribute is None:
+            message = (
+                f"the network holds its results and measures once for each label of the "
+                f"dimension {dimension!r}, so this read must name a label of it"
+            )
+        else:
+            message = (
+                f"{attribute!r} has no value of its own, so a read of it must name a label "
+                f"of the dimension {dimension!r}"
+            )
+        super().__init__(message)
         self.attribute = attribute
         self.dimension = dimension
 

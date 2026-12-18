@@ -174,15 +174,22 @@ class VersionValues:
         return labelled
 
     def _validate_filters_compare_no_member(self, expression: Expression) -> None:
-        """A filter compares the plain value of an input, so at a label where a component
-        holds a member of that input it would select by a value the read does not use."""
+        """A filter compares the plain value, so at a label where a component holds a member
+        of an input it would select by a value the read does not use, and a result holds no
+        plain value at all on a network with a dimension."""
         for reference in iterate_references(expression):
             every = Selection(reference.component_type, (), reference.position, end=reference.end)
             for wanted in reference.filters:
                 if wanted.step is not None or wanted.key in self._labels:
                     continue
                 if self._is_output(reference.component_type, wanted.key):
-                    continue
+                    raise ConstraintCheckError(
+                        f"The network holds `{wanted.key}` once for each label, and a filter "
+                        f"cannot compare the result `{wanted.key}` in a read at a label yet. "
+                        "Remove the filter, or select the components by name.",
+                        wanted.position,
+                        wanted.end,
+                    )
                 found = self.find_member_read(
                     reference.component_type, wanted.key, self._lookup.list_matches(every)
                 )

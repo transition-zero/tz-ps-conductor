@@ -81,6 +81,14 @@ class TestTheNameAValueIsHeldUnder:
             "dimension 'scenario'"
         )
 
+    def test_the_refusal_of_a_read_that_names_no_attribute_claims_no_result_was_read(self) -> None:
+        refused = LabelRequiredError(None, "scenario")
+
+        assert str(refused) == (
+            "the network holds its results and measures once for each label of the dimension "
+            "'scenario', so this read must name a label of it"
+        )
+
     def test_a_label_with_no_member_and_no_plain_value_reads_nothing(self) -> None:
         held = {"p_nom_max[scenario=high]"}
 

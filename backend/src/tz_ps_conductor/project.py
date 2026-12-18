@@ -149,7 +149,6 @@ from tz_ps_conductor.derived_value_results import (
     build_derived_value_results,
     build_reference_preview,
     build_stored_version_values,
-    find_unlabelled_dimension,
     read_version_series,
 )
 from tz_ps_conductor.dimension_edits import (
@@ -165,7 +164,6 @@ from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DerivedValuesNotSupportedError,
-    InvalidFormulaError,
     InvalidLabelRemovalError,
     NetworkNotSolvedError,
     ProjectMismatchError,
@@ -174,6 +172,7 @@ from tz_ps_conductor.errors import (
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
     TooManyLabelsError,
+    UnlabelledFormulaError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
@@ -1169,13 +1168,8 @@ class Project:
             planned = read_value_plan(
                 stored, values, query, self._projects.planned_reads, self._projects.read_limits
             )
-        except InvalidFormulaError as refusal:
-            dimension = find_unlabelled_dimension(
-                query.expressions or (query.expression,), values, refusal.problems[0].message
-            )
-            if dimension is None:
-                raise
-            raise LabelRequiredError(None, dimension) from None
+        except UnlabelledFormulaError as refusal:
+            raise LabelRequiredError(None, refusal.dimension) from None
         return planned._replace(run_values_revision=revision)
 
     def read_planned_values(self, planned: PlannedValues) -> GroupedValues:
