@@ -6,6 +6,7 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, BinaryIO
 
 import pytest
@@ -161,21 +162,26 @@ def test_a_lock_refuses_a_root_whose_lock_outlasts_the_wait_for_its_release(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    attempts: list[int] = []
+    # A clock that moves only when the lock sleeps, so a stalled runner cannot use up the
+    # wait before a retry.
+    now = [0.0]
+
+    def _sleep(seconds: float) -> None:
+        now[0] += seconds
 
     def _refuse(fileno: int) -> None:
-        attempts.append(fileno)
         raise PermissionError(errno.EACCES, "Permission denied")
 
     monkeypatch.setattr(root_lock, "_lock", _refuse)
-    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", 0.2)
+    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", 1.0)
+    monkeypatch.setattr(root_lock, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=_sleep))
 
     # Act
     with pytest.raises(StorageRootInUseError):
         RootLock(tmp_path, tmp_path / "state")
 
     # Assert
-    assert len(attempts) > 1
+    assert now[0] >= 1.0
 
 
 def test_a_lock_names_the_executor_of_a_holder_that_ended_without_its_stop(

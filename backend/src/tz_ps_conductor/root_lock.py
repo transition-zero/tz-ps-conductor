@@ -67,27 +67,19 @@ def _read_executor_id(lock_file: BinaryIO) -> str | None:
 
 def _open_locked(root: Path, path: Path) -> BinaryIO:
     lock_file = path.open("a+b")
+    deadline = time.monotonic() + _RELEASE_SECONDS
     try:
-        _lock_once_released(lock_file)
-    except (BlockingIOError, PermissionError) as exc:
-        lock_file.close()
-        raise StorageRootInUseError(root) from exc
+        while True:
+            # msvcrt locks from the file position, so every process must lock byte 0.
+            lock_file.seek(0)
+            try:
+                _lock(lock_file.fileno())
+            except (BlockingIOError, PermissionError) as exc:
+                if time.monotonic() >= deadline:
+                    raise StorageRootInUseError(root) from exc
+                time.sleep(_RETRY_SECONDS)
+            else:
+                return lock_file
     except BaseException:
         lock_file.close()
         raise
-    return lock_file
-
-
-def _lock_once_released(lock_file: BinaryIO) -> None:
-    deadline = time.monotonic() + _RELEASE_SECONDS
-    while True:
-        # msvcrt locks from the file position, so every process must lock byte 0.
-        lock_file.seek(0)
-        try:
-            _lock(lock_file.fileno())
-        except (BlockingIOError, PermissionError):
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(_RETRY_SECONDS)
-        else:
-            return

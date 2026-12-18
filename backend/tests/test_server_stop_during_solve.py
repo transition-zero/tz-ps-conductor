@@ -80,8 +80,6 @@ def test_a_run_ends_at_once_after_a_restart_of_the_server_that_stopped_during_it
                 "the run to end after the restart",
             )
         except AssertionError as error:
-            # The stopped server logs why it kept its beat, and the restarted one whether
-            # it found the run to take over.
             error.add_note(f"the stopped server: {stopped.build_output_note()}")
             error.add_note(f"the restarted server: {server.build_output_note()}")
             raise
