@@ -151,7 +151,7 @@ def read_value_plan(
     and refuses a read or an answer too large to make."""
     validate_value_query(query)
     source = _Source(stored, values, plans)
-    formulas = tuple(_plan_formulas(source, query))
+    formulas = tuple(_build_planned_formulas(source, query))
     shared = _find_shared_shape(formulas, query)
     if shared is not None:
         validate_answer_size(*shared)
@@ -261,7 +261,7 @@ class PlannedValues(NamedTuple):
     the key this plan's answer is stored and found under, and the write is guarded on it."""
 
 
-def _plan_formulas(source: _Source, query: ValueQuery) -> list[_PlannedFormula]:
+def _build_planned_formulas(source: _Source, query: ValueQuery) -> list[_PlannedFormula]:
     """Raises UnlabelledFormulaError only where no formula has a problem of its own, so the
     answer does not depend on the order the formulas are sent in."""
     planned: list[_PlannedFormula] = []
