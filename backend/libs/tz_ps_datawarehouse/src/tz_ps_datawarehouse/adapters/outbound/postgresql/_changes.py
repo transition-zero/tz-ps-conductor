@@ -196,6 +196,7 @@ def build_fields(document: dict[str, Any], title: str, description: str) -> Vers
         constraints=tuple(document["constraints"]),
         derived_values=tuple(document.get("derived_values") or ()),
         snapshot_weightings=document.get("snapshot_weightings") or None,
+        dimensions=document.get("dimensions") or None,
     )
 
 
@@ -282,6 +283,7 @@ def _build_cleared_fields(parent: VersionAt, request: UpdateRequest) -> VersionF
         constraints=tuple(parent.row.constraints),
         derived_values=tuple(parent.row.derived_values),
         snapshot_weightings=parent.row.snapshot_weightings,
+        dimensions=parent.row.dimensions,
     )
 
 
@@ -708,6 +710,7 @@ def _build_parent_skeleton(parent: VersionAt, components: Iterable[ComponentKey]
     return {
         "framework_name": parent.row.framework_name,
         "timesteps": list(parent.row.timesteps),
+        "dimensions": parent.row.dimensions or [],
         "components": [
             {"component_type": key.component_type, "name": key.name} for key in components
         ],

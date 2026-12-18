@@ -47,8 +47,16 @@ from tz_ps_models.derived_values import (
     normalise_derived_values,
     serialize_derived_values,
 )
+from tz_ps_models.dimensions import (
+    DimensionProblem,
+    DimensionType,
+    NetworkDimension,
+    find_member_problem,
+    list_dimension_problems,
+)
 from tz_ps_models.errors import (
     Inconsistency,
+    InvalidDimensionsError,
     InvalidNetworkValuesError,
     InvalidSnapshotWeightingsError,
     MalformedParameterError,
@@ -292,6 +300,15 @@ class NetworkModel(NamedModel):
     def _normalise_snapshot_weightings(cls, value: Any) -> SnapshotWeightings:
         return normalise_snapshot_weightings(value)
 
+    dimensions: tuple[NetworkDimension, ...] = Field(
+        default=(),
+        exclude_if=lambda held: not held,
+        description=(
+            "The dimensions the network holds beside time, each with its labels. An "
+            "attribute holds a member for a label whose value differs from its own."
+        ),
+    )
+
     constraints: tuple[CustomConstraint, ...] = Field(
         default=(),
         description="Custom constraints a solve applies, in the modeller's order.",
@@ -335,6 +352,8 @@ class NetworkModel(NamedModel):
             if self.timesteps != other.timesteps:
                 return False
             if self.snapshot_weightings != other.snapshot_weightings:
+                return False
+            if self.dimensions != other.dimensions:
                 return False
             if self.constraints != other.constraints:
                 return False
@@ -798,11 +817,13 @@ class NetworkModel(NamedModel):
         until then.
         """
         problems: list[Inconsistency | UnresolvedReference] = []
+        dimension_types = self.dimension_types
         for component in self._components.values():
+            key = component.component_key
             for parameter in component.parameters:
-                problems.extend(
-                    self._list_parameter_problems(component.component_key, component, parameter)
-                )
+                problems.extend(self._list_parameter_problems(key, component, parameter))
+                if dimension_types and "[" in parameter.attribute:
+                    problems.extend(self._list_member_problems(key, parameter, dimension_types))
         held = (
             self.list_unresolved_references()
             if unresolved_references is None
@@ -844,6 +865,69 @@ class NetworkModel(NamedModel):
         self.snapshot_weightings = normalise_snapshot_weightings(weightings)
         if self.snapshot_weightings != previous:
             self.clear_results()
+
+    def set_dimensions(self, dimensions: Iterable[NetworkDimension]) -> None:
+        """Replace every dimension. A change drops the results. Raises
+        InvalidDimensionsError, changing nothing, for a dimension the framework does not
+        declare, a label key or name that breaks a rule, or weights that do not fit the
+        labels. A member that names a label the new dimensions leave out is refused by
+        ``validate_values``, not here."""
+        held = tuple(dimensions)
+        self._validate_dimensions(held)
+        previous = self.dimensions
+        self.dimensions = held
+        if held != previous:
+            self.clear_results()
+
+    @property
+    def dimension_types(self) -> tuple[DimensionType, ...]:
+        """The dimensions the framework declares, and none while it is not registered."""
+        framework = self._find_framework()
+        return () if framework is None else framework.dimension_types
+
+    def validate_members(self) -> None:
+        """Raises InvalidNetworkValuesError for each member that names a dimension or a
+        label this network does not hold. ``validate_values`` makes this check among its
+        others; this is for a caller that makes no other."""
+        declared = self.dimension_types
+        if not declared:
+            return
+        problems = [
+            problem
+            for component in self._components.values()
+            for parameter in component.parameters
+            if "[" in parameter.attribute
+            for problem in self._list_member_problems(component.component_key, parameter, declared)
+        ]
+        if problems:
+            raise InvalidNetworkValuesError(problems)
+
+    def validate_dimensions(self) -> None:
+        """Raises InvalidDimensionsError for a held dimension that breaks a rule. A stored
+        network loads whatever it holds, so a save makes this check."""
+        self._validate_dimensions(self.dimensions)
+
+    def _validate_dimensions(self, dimensions: Sequence[NetworkDimension]) -> None:
+        if problems := self._list_dimension_problems(dimensions):
+            raise InvalidDimensionsError(problems)
+
+    def _list_dimension_problems(
+        self, dimensions: Sequence[NetworkDimension]
+    ) -> list[DimensionProblem]:
+        framework = self._find_framework()
+        if framework is None:
+            return []
+        return list_dimension_problems(
+            dimensions, framework_name=framework.name, declared=framework.dimension_types
+        )
+
+    def _list_member_problems(
+        self, key: ComponentKey, parameter: Parameter, declared: Sequence[DimensionType]
+    ) -> list[Inconsistency]:
+        message = find_member_problem(parameter.attribute, self.dimensions, declared)
+        if message is None:
+            return []
+        return [Inconsistency(key.component_type, key.name, parameter.attribute, message)]
 
     def find_part_year_investment(self) -> PartYearInvestment | None:
         """The hours the framework's money weighting stands for, when they are less than a

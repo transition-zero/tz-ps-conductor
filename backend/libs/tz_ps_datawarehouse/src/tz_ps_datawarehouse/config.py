@@ -25,6 +25,8 @@ DEFAULT_MAX_INLINE_SERIES_LENGTH = 0
 topology alone. ``is_a_series`` answers False for a constant and for a curve, so both stay
 where they are, and a series of no values has none to take out."""
 
+DEFAULT_MAX_DIMENSION_LABELS = 100
+
 DEFAULT_ROOT_PATH = "~/tz-ps-conductor"
 STATE_DIRECTORY = "state"
 OBJECT_STORE_DIRECTORY = "objects"
@@ -62,6 +64,10 @@ class StorageConfig(Config):
 
     Read on the way in only, so lowering or raising it never disturbs what is already
     stored: a series takes the new form the next time its network is saved."""
+
+    max_dimension_labels: int = Field(default=DEFAULT_MAX_DIMENSION_LABELS, ge=1)
+    """More labels than this in one dimension and a save of the network is refused. A
+    network already stored with more still loads."""
 
     duckdb_memory_limit_bytes: int = DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES
     """How much memory a query over a version's parquet may use before it writes to

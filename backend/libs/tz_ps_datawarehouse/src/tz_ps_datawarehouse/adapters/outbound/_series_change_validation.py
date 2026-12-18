@@ -15,7 +15,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_models import (
+    DimensionType,
     FloatArray,
+    Framework,
+    NetworkDimension,
     NetworkKey,
     NulCharacterError,
     SeriesIdentity,
@@ -23,6 +26,7 @@ from tz_ps_models import (
     list_component_keys,
     validate_storable_text,
 )
+from tz_ps_models.dimensions import find_written_member_problem
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import MisindexedSeriesError
@@ -36,19 +40,32 @@ _FRAMEWORK_NAME = "framework_name"
 
 _TIMESTEPS = "timesteps"
 
+_DIMENSIONS = "dimensions"
+
 
 @dataclass(frozen=True)
 class _NetworkFacts:
     components: set[tuple[str, str]]
     framework_name: str
     timestep_count: int
+    dimensions: tuple[NetworkDimension, ...]
+    dimension_types: tuple[DimensionType, ...]
 
     @classmethod
     def build_from_document(cls, document: Mapping[str, Any]) -> _NetworkFacts:
+        framework_name = str(document.get(_FRAMEWORK_NAME, ""))
         return cls(
             components=list_component_keys(document),
-            framework_name=str(document.get(_FRAMEWORK_NAME, "")),
+            framework_name=framework_name,
             timestep_count=len(document.get(_TIMESTEPS) or ()),
+            dimensions=tuple(
+                NetworkDimension.model_validate(held) for held in document.get(_DIMENSIONS) or ()
+            ),
+            dimension_types=(
+                Framework.get(framework_name).dimension_types
+                if Framework.is_registered(framework_name)
+                else ()
+            ),
         )
 
 
@@ -217,6 +234,9 @@ def _build_refusal(
         return RefusedSeries(
             identity, f"a {component_type} takes no series for {attribute!r} outside a solve"
         )
+    member_problem = find_written_member_problem(attribute, facts.dimensions, facts.dimension_types)
+    if member_problem is not None:
+        return RefusedSeries(identity, member_problem)
     if length != facts.timestep_count:
         return RefusedSeries(
             identity,

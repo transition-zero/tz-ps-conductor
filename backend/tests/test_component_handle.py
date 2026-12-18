@@ -19,7 +19,16 @@ def test_a_handle_offers_component_operations_only() -> None:
     handle = network.get_component_handle("Generator", "wind")
 
     offered = sorted(name for name in dir(handle) if not name.startswith("_"))
-    assert offered == ["clear", "component", "find_curve", "find_value", "set", "set_curve"]
+    assert offered == [
+        "clear",
+        "clear_member",
+        "component",
+        "find_curve",
+        "find_value",
+        "set",
+        "set_curve",
+        "set_member",
+    ]
 
 
 def test_clear_empties_a_constant_expanded_port() -> None:
