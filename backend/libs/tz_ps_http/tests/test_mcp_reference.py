@@ -14,8 +14,9 @@ from mcp.types import Implementation, TextContent, TextResourceContents
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp import server as mcp_server
-from tz_ps_models import Framework, FrameworkGuide
+from tz_ps_models import CustomConstraint, Framework, FrameworkGuide, ProblemSeverity
 from tz_ps_runner import Runner
+from tz_ps_testing.paths import REPOSITORY
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_runner
@@ -91,6 +92,77 @@ def test_the_guide_resource_is_the_framework_s_own_guide(ask_mcp: Ask) -> None:
 
     # Assert
     assert guide == Framework.get("PyPSA").guide.model_dump(mode="json")
+
+
+def test_the_expressions_resource_holds_the_grammar_as_the_file_holds_it(ask_mcp: Ask) -> None:
+    # Arrange
+    grammar = (REPOSITORY / "contracts" / "grammar" / "Expression.g4").read_text("utf-8")
+
+    # Act
+    resource = _read_json(ask_mcp, "conductor://frameworks/pypsa/expressions")
+
+    # Assert
+    assert resource["grammar"] == grammar
+
+
+def test_the_expressions_resource_names_every_function(ask_mcp: Ask) -> None:
+    # Arrange
+    table = json.loads((REPOSITORY / "contracts" / "grammar" / "functions.json").read_text("utf-8"))
+
+    # Act
+    resource = _read_json(ask_mcp, "conductor://frameworks/pypsa/expressions")
+
+    # Assert
+    assert [function["name"] for function in resource["functions"]] == list(table["functions"])
+
+
+def test_the_expressions_resource_fits_one_response(
+    ask_mcp: Ask, mcp_settings: McpSettings
+) -> None:
+    # Arrange
+    async def read(client: Client) -> str:
+        [content] = (
+            await client.read_resource("conductor://frameworks/pypsa/expressions")
+        ).contents
+        assert isinstance(content, TextResourceContents)
+        return content.text
+
+    # Act
+    text = ask_mcp(read)
+
+    # Assert
+    assert len(text.encode()) <= mcp_settings.max_response_bytes
+
+
+@pytest.mark.parametrize(
+    "framework", ["pypsa", pytest.param("calliope", marks=pytest.mark.calliope)]
+)
+def test_every_constraint_example_passes_the_check(framework: str) -> None:
+    # Arrange
+    if framework == "calliope":
+        import tz_ps_calliope  # noqa: F401
+    owner = Project.create("examples")
+    empty = Network(name="empty", framework=framework)
+    empty.timesteps = [f"2030-01-{day:02d} {hour:02d}:00" for day in (1, 2) for hour in range(24)]
+    owner.save_network(empty, title="create network")
+    examples = Framework.get(framework).constraint_examples
+
+    # Act
+    check = owner.check_constraints(
+        "empty",
+        [
+            CustomConstraint(name=f"example_{index}", expression=expression)
+            for index, expression in enumerate(examples)
+        ],
+    )
+
+    # Assert
+    assert examples
+    assert [
+        (problem.index, problem.message)
+        for problem in check.problems
+        if problem.severity is ProblemSeverity.ERROR
+    ] == []
 
 
 @pytest.mark.parametrize(

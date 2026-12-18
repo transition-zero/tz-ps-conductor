@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import asdict, replace
-from typing import Annotated, Any, Literal, NamedTuple, TypedDict, TypeVar, get_args
+from typing import Annotated, Any, Literal, NamedTuple, TypedDict, get_args
 
 import anyio
 import numpy as np
@@ -56,7 +56,11 @@ _X_LIMIT = 100
 _FACET_LIMIT = 12
 _STACKED = frozenset({"stacked-column", "stacked-area", "stacked-line"})
 _PART_OF_WHOLE = frozenset({"pie", "treemap"})
-_EXAMPLES = 10
+_EXPRESSION_DESCRIPTION = (
+    "A formula over the network's own component types. "
+    "conductor://frameworks/<framework>/expressions holds the grammar, the functions, "
+    "the measures and examples."
+)
 
 ChartType = Literal[
     "column",
@@ -71,9 +75,6 @@ ChartType = Literal[
 ]
 # Every Aggregate but count, which no chart draws.
 ChartAggregate = Literal["sum", "mean", "max", "min"]
-
-
-_Tool = TypeVar("_Tool", bound=Callable[..., Any])
 
 
 class ChartLook(TypedDict):
@@ -130,11 +131,10 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         annotations=READ_ONLY,
         meta={"ui": {"resourceUri": CHART_VIEW_URI}} if has_view else None,
     )
-    @_add_expression_description
     async def show_chart(
         project: str,
         network: str,
-        expression: str,
+        expression: Annotated[str, Field(description=_EXPRESSION_DESCRIPTION)],
         chart_type: ChartType,
         ctx: Context,
         group_by: Annotated[list[str], Field(max_length=3)] = [],  # noqa: B006
@@ -149,8 +149,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
 
         ``expression`` is a formula of Conductor's expression language: an input
         ``Type.attribute``, or for a solved version a measure ``measure(Type)`` or an
-        output attribute, with arithmetic such as ``Type.attribute * Type.other``. Its own
-        description lists each framework's measures and example charts.
+        output attribute, with arithmetic such as ``Type.attribute * Type.other``.
 
         ``group_by`` holds up to three keys, in order the x axis, the colour and one panel
         for each value. A key is ``time`` (first only), ``component``, ``component_type``
@@ -275,36 +274,8 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
             )
 
 
-def _add_expression_description(tool: _Tool) -> _Tool:
-    # The module's string annotations resolve against its globals, which cannot hold what
-    # the registered frameworks declare.
-    tool.__annotations__["expression"] = Annotated[
-        str, Field(description=_build_expression_description())
-    ]
-    return tool
-
-
-def _build_expression_description() -> str:
-    by_framework = [
-        f"{framework.name}: {'; '.join(parts)}."
-        for framework in Framework.list_frameworks()
-        if (parts := _list_chart_words(framework))
-    ]
-    return " ".join(["A formula over the network's own component types.", *by_framework])
-
-
-def _list_chart_words(framework: Framework) -> list[str]:
-    words: list[str] = []
-    measures = [
-        *(measure.name for measure in framework.measures),
-        *(built_in.name for built_in in framework.built_ins),
-    ]
-    if measures:
-        words.append(f"measures {', '.join(measures)}")
-    charts = [
-        _build_example(preset) for preset in framework.view_presets if _can_show(preset.query)
-    ]
-    return [*words, *charts[:_EXAMPLES]]
+def list_chart_examples(framework: Framework) -> list[str]:
+    return [_build_example(preset) for preset in framework.view_presets if _can_show(preset.query)]
 
 
 def _can_show(query: PanelQuery) -> bool:

@@ -538,8 +538,12 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 130,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 127,310 bytes: the
-output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The limit is
+context of every session. With every tool registered the list holds 128,757 bytes: the
+output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The
+`expressions` resource took the measures and example charts out of the description of
+`show_chart`'s `expression` (−1,161 bytes), and `dry_run` with its `checked` answer added
+1,975 bytes to `update_constraints`, so the list grew by 814 bytes. The resource itself is
+8,447 bytes for PyPSA, under `mcp.max_response_bytes`. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 
@@ -574,6 +578,7 @@ under `conductor://frameworks/{framework}/`, for every framework the server regi
 | `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
 | `constraint-vocabulary` | `GET …/constraint-vocabulary` |
 | `guide` | none: the framework's `Framework.guide` |
+| `expressions` | none: `Expression.g4` as it stands, each function of `functions.json`, the framework's measures, the senses a saved constraint holds, `Framework.constraint_examples` and the chart presets' formulas |
 
 The resources and the routes build each body with the same functions,
 `tz_ps_http.framework_bodies`, whole pages included, so the two cannot drift. A resource takes a component type

@@ -300,6 +300,33 @@ def test_update_constraints_adds_a_constraint_one_time(
     assert [held_constraint.name for held_constraint in held] == ["solar_cap"]
 
 
+def test_update_constraints_dry_run_answers_the_check_and_saves_no_version(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    before = _version_numbers(held_network)
+    constraints = [
+        {"name": "cap", "expression": "sum(Generator.p_nom) <= 500"},
+        {"name": "broken", "expression": "sum(Generator.p_nom <= 500"},
+    ]
+
+    # Act
+    checked = _content(
+        _edit(call_tool, "update_constraints", {**_NETWORK, "set": constraints, "dry_run": True})
+    )
+
+    # Assert
+    assert checked["created"] is False
+    assert _version_numbers(held_network) == before
+    cap, broken = checked["checked"]
+    assert cap["problems"] == []
+    assert [(count["quantity"], count["constants"]) for count in cap["quantities"]] == [
+        ("Generator.p_nom", 2)
+    ]
+    assert [problem["severity"] for problem in broken["problems"]] == ["error"]
+    assert broken["problems"][0]["position"] is not None
+
+
 def test_update_constraints_replaces_a_constraint_named_in_another_case(
     call_tool: CallTool, held_network: Project
 ) -> None:

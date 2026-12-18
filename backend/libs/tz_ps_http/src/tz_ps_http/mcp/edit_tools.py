@@ -4,10 +4,11 @@ import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, NotRequired, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
+from pydantic import Field
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -21,12 +22,14 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.component_csv_file import read_component_csv
 from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_http import schemas
 from tz_ps_http.component_checks import (
     get_held_component,
     list_numbers_json_cannot_carry,
     validate_component_name,
     validate_no_series,
 )
+from tz_ps_http.constraint_check_bodies import build_constraint_check_body
 from tz_ps_http.mcp.errors import (
     ComponentNamedTwiceError,
     ConstraintNamedTwiceError,
@@ -48,6 +51,11 @@ from tz_ps_http.mcp.tool_support import (
     validate_current_version,
 )
 from tz_ps_http.schemas import VersionTitle
+
+_EXPRESSION_DESCRIPTION = (
+    "conductor://frameworks/<framework>/expressions holds the grammar and examples; "
+    "check a list with dry_run before you save it."
+)
 
 
 class ComponentToAdd(TypedDict):
@@ -96,8 +104,15 @@ _COMPONENT_FILE_EXTENSION = ".csv"
 
 class ConstraintToWrite(TypedDict):
     name: str
-    expression: str
+    expression: Annotated[str, Field(description=_EXPRESSION_DESCRIPTION)]
     description: NotRequired[str]
+
+
+class CheckedConstraints(SavedVersion):
+    """``checked`` is answered by a dry run alone, one entry for each constraint the edit
+    would leave, in order."""
+
+    checked: NotRequired[list[schemas.CheckedConstraint]]
 
 
 class SlicedVersion(SavedVersion):
@@ -311,7 +326,8 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         remove: list[str] | None = None,
         title: VersionTitle | None = None,
         description: str = "",
-    ) -> SavedVersion:
+        dry_run: bool = False,
+    ) -> CheckedConstraints:
         """Change the network's custom constraints by name, as one new version with no
         results. Each entry of ``set`` adds a constraint, or replaces the one of that
         name where it stands; ``remove`` names the constraints to take out. A constraint
@@ -322,20 +338,33 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
         twice across ``set`` and ``remove``. A refusal writes nothing, and a call that
         changes nothing writes no version. list_constraints reads the constraints.
         ``title`` and ``description`` name the version in the history.
+
+        ``dry_run`` checks the list the edit would leave as a save would, writes nothing,
+        and answers in ``checked`` each constraint's errors and warnings with their
+        positions, and how many components each quantity matches.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
             history = owner.list_versions(network)
-            held = owner.get_network_record(network, version_id=before).constraints
+            record = owner.get_network_record(network, version_id=before)
+            after = _build_constraints_after_edit(
+                network, record.constraints, set or [], remove or []
+            )
+            if dry_run:
+                check = owner.check_constraints(network, after)
+                return {
+                    **build_saved_version(owner, network, record.version, before, history),
+                    "checked": build_constraint_check_body(after, check).constraints,
+                }
             saved = owner.update_constraints(
                 network,
-                _build_constraints_after_edit(network, held, set or [], remove or []),
+                after,
                 title=title or "update constraints",
                 description=build_version_description(ctx, description),
                 expected_version_id=before,
             )
-        return build_saved_version(owner, network, saved, before, history)
+        return cast(CheckedConstraints, build_saved_version(owner, network, saved, before, history))
 
     @server.tool(annotations=REPLACES)
     def copy_component_values(

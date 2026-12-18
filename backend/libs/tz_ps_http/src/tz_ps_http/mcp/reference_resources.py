@@ -17,6 +17,7 @@ from tz_ps_http.framework_bodies import (
     build_run_method_page,
     build_standard_type_page,
 )
+from tz_ps_http.mcp.expression_reference import build_expression_reference
 
 FRAMEWORKS_URI = "conductor://frameworks"
 _JSON = "application/json"
@@ -99,6 +100,24 @@ def add_reference_resources(server: MCPServer) -> None:
     )
     def get_constraint_vocabulary(framework: str) -> str:
         return _serialize(build_constraint_vocabulary(_get_framework(framework)))
+
+    @server.resource(
+        f"{FRAMEWORKS_URI}/{{framework}}/expressions",
+        name="expressions",
+        title="Expression language",
+        description=(
+            "How to write a custom constraint or a chart formula: the grammar, each "
+            "function, the measures, the senses a constraint may hold, and examples."
+        ),
+        mime_type=_JSON,
+    )
+    def get_expressions(framework: str) -> str:
+        return _serialize(
+            build_expression_reference(
+                _get_framework(framework),
+                f"{FRAMEWORKS_URI}/{framework}/constraint-vocabulary",
+            )
+        )
 
     @server.resource(
         f"{FRAMEWORKS_URI}/{{framework}}/guide",
