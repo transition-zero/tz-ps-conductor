@@ -2,12 +2,19 @@ from __future__ import annotations
 
 import contextlib
 import sys
+import time
 from pathlib import Path
 from typing import BinaryIO
 
 from tz_ps_conductor.errors import StorageRootInUseError
 
 LOCK_FILENAME = "conductor.lock"
+
+# Windows frees a dead process's lock some time after the process exits, so a start right
+# after a crash retries for this long before it reads the root as held. flock's lock is
+# freed with the process.
+_RELEASE_SECONDS = 5.0 if sys.platform == "win32" else 0.0
+_RETRY_SECONDS = 0.05
 
 if sys.platform == "win32":
     import msvcrt
@@ -61,13 +68,18 @@ def _read_executor_id(lock_file: BinaryIO) -> str | None:
 def _open_locked(root: Path, path: Path) -> BinaryIO:
     lock_file = path.open("a+b")
     try:
-        # msvcrt locks from the file position, so every process must lock byte 0.
-        lock_file.seek(0)
-        _lock(lock_file.fileno())
-    except (BlockingIOError, PermissionError) as exc:
-        lock_file.close()
-        raise StorageRootInUseError(root) from exc
+        deadline = time.monotonic() + _RELEASE_SECONDS
+        while True:
+            # msvcrt locks from the file position, so every process must lock byte 0.
+            lock_file.seek(0)
+            try:
+                _lock(lock_file.fileno())
+            except (BlockingIOError, PermissionError) as exc:
+                if time.monotonic() >= deadline:
+                    raise StorageRootInUseError(root) from exc
+                time.sleep(_RETRY_SECONDS)
+            else:
+                return lock_file
     except BaseException:
         lock_file.close()
         raise
-    return lock_file

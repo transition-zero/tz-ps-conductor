@@ -13,7 +13,7 @@ import pytest
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 
-from tests.acceptance.support.server import build_server_client, start_server
+from tests.acceptance.support.server import ConductorServer, build_server_client, start_server
 from tests.support.gated_solve_server import is_a_solve_held, start_a_server_that_holds_one_solve
 from tests.support.mcp_calls import read_run_status, start_a_solve
 from tests.support.waits import wait_until
@@ -27,7 +27,7 @@ _KILL = getattr(signal, "SIGKILL", signal.SIGTERM)
 
 def _stop_a_server_during_a_solve(
     storage: dict[str, str], config: dict[str, object], gate: Path, ending_signal: int | None
-) -> str:
+) -> tuple[str, ConductorServer]:
     """With no signal, ``start_server`` stops the server as the desktop app does, by
     closing its input."""
     with (
@@ -40,7 +40,7 @@ def _stop_a_server_during_a_solve(
         wait_until(lambda: is_a_solve_held(gate), "the solve process to hold the solve")
         if ending_signal is not None:
             os.kill(server.pid, ending_signal)
-    return run_id
+    return run_id, server
 
 
 def _has_no_outcome(storage: dict[str, str], run_id: str) -> bool:
@@ -67,14 +67,22 @@ def test_a_run_ends_at_once_after_a_restart_of_the_server_that_stopped_during_it
     storage = {"root_path": str(tmp_path / "root"), "warehouse_kind": WarehouseKind.GIT.value}
     folders = {"import_folder": str(tmp_path / "in"), "export_folder": str(tmp_path / "out")}
     config: dict[str, object] = {"mcp": {"enabled": True, **folders}}
-    run_id = _stop_a_server_during_a_solve(storage, config, tmp_path / "gate", ending_signal)
+    run_id, stopped = _stop_a_server_during_a_solve(
+        storage, config, tmp_path / "gate", ending_signal
+    )
     assert _has_no_outcome(storage, run_id), "the solve ended before the server stopped"
 
     # Act
     with start_server(storage, config) as server, build_server_client(server.url) as client:
-        wait_until(
-            lambda: read_run_status(client, run_id) in _ENDED, "the run to end after the restart"
-        )
+        try:
+            wait_until(
+                lambda: read_run_status(client, run_id) in _ENDED,
+                "the run to end after the restart",
+            )
+        except Exception as error:
+            error.add_note(f"the stopped server: {stopped.build_output_note()}")
+            error.add_note(f"the restarted server: {server.build_output_note()}")
+            raise
 
         # Assert
         assert read_run_status(client, run_id) == "succeeded"

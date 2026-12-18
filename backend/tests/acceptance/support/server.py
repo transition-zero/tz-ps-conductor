@@ -9,7 +9,7 @@ import threading
 from collections import deque
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, override
 
@@ -37,6 +37,11 @@ class ConductorServer:
     url: str
     pid: int
     storage: Mapping[str, object]
+    _output: _Output = field(repr=False, compare=False)
+
+    def build_output_note(self) -> str:
+        self._output.wait_for_end()
+        return _build_output_note(self._output)
 
 
 class _Output:
@@ -113,7 +118,7 @@ def start_server(
                 f"tz-ps-conductor serve exited with {process.returncode}:\n{output.text}"
             )
         _OUTPUT_BY_ORIGIN[_build_origin(httpx2.URL(output.url))] = output
-        yield ConductorServer(url=output.url, pid=process.pid, storage=storage)
+        yield ConductorServer(url=output.url, pid=process.pid, storage=storage, _output=output)
     finally:
         if output.url is not None:
             _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx2.URL(output.url)), None)
