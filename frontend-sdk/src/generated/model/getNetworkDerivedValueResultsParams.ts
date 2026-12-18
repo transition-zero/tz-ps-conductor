@@ -52,8 +52,14 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { DerivedValueCoordinateParameter } from './derivedValueCoordinateParameter.ts';
 
 export type GetNetworkDerivedValueResultsParams = {
   /** Read this version rather than the one holding the latest results. */
   version?: string;
+  /**
+   * One label of a dimension the network holds, as `{dimension}={key}`. It may be repeated, once for each dimension. Each formula is then worked out at that label: an input reads the value it takes there, and a result and a measure read what the solve wrote for it. A network that holds a dimension holds each result and each measure once for each label and never on its own, so a read that leaves out a dimension is refused with 422 `label-required`. A dimension the network does not hold is refused with 422 `unknown-dimension`, and a key its dimension does not hold with 422 `unknown-label`. A value that is not `dimension=key`, and a dimension named twice, are refused with 422 `validation-failed`.
+   * @items.pattern ^[^=]+=.+$
+   */
+  coordinate?: DerivedValueCoordinateParameter;
 };

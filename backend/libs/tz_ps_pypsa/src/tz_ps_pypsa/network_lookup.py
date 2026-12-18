@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
 from tz_ps_models import ComponentModel, ComponentType, NetworkModel, ProblemSeverity
+from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -87,6 +88,7 @@ class NetworkLookup:
         self._network = network
         self._by_type: dict[str, dict[str, ComponentModel]] = {}
         self._has_series = True
+        self._takes_labels = True
 
     @classmethod
     def build_without_series(cls, network: NetworkModel) -> NetworkLookup:
@@ -96,8 +98,30 @@ class NetworkLookup:
         lookup._has_series = False
         return lookup
 
+    @classmethod
+    def build_for_constraints(cls, network: NetworkModel | None) -> NetworkLookup:
+        """A lookup that refuses a filter on a dimension of the network: a custom
+        constraint is written into the solve once and reads no label."""
+        lookup = cls(network)
+        lookup._takes_labels = False
+        return lookup
+
     def list_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
-        return _list_name_errors(reference)
+        labels = self._build_labels()
+        if not self._takes_labels:
+            refused = _list_refused_labels(reference, labels)
+            return refused or _list_name_errors(reference, {})
+        return _list_name_errors(reference, labels)
+
+    def _build_labels(self) -> dict[str, frozenset[str]]:
+        """The keys of each dimension the network holds. A filter on one of them names a
+        label and selects no component."""
+        if self._network is None:
+            return {}
+        return {
+            dimension.name: frozenset(label.key for label in dimension.labels)
+            for dimension in self._network.dimensions
+        }
 
     def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
         return _list_data_findings(self, reference)
@@ -144,6 +168,8 @@ class NetworkLookup:
         return _Matches(names, len(held))
 
     def _build_admission(self, wanted: Filter) -> Callable[[ComponentModel], bool]:
+        if self._takes_labels and wanted.step is None and wanted.key in self._build_labels():
+            return lambda component: True
         if wanted.key == NAME_KEY and wanted.step is None and wanted.operator in _MEMBERSHIPS:
             named = frozenset(wanted.values)
             keeps = wanted.operator is FilterOperator.IN
@@ -177,6 +203,9 @@ class NetworkLookup:
         held = component.find_value(attribute)
         if isinstance(held, float):
             return held
+        if find_member_name(attribute) is not None:
+            # A member holds no default of its own: the plain value stands behind it.
+            return None
         return self.read(component, attribute)
 
     def _list_components(self, component_type: str) -> dict[str, ComponentModel]:
@@ -255,12 +284,22 @@ def _is_within(held: object, operator: FilterOperator, value: float) -> bool:
     return held >= value
 
 
-def _list_name_errors(found: Reference) -> list[ExpressionProblem]:
+def _list_name_errors(
+    found: Reference, labels: dict[str, frozenset[str]]
+) -> list[ExpressionProblem]:
     declared = _find_type(found.component_type)
     if declared is None:
         message = f"PyPSA has no component type `{found.component_type}`."
         return [ExpressionProblem(message, found.position, found.component_type_end)]
-    errors = [error for wanted in found.filters for error in _list_filter_errors(declared, wanted)]
+    errors = [
+        error
+        for wanted in found.filters
+        for error in (
+            _list_label_errors(wanted, labels[wanted.key])
+            if wanted.step is None and wanted.key in labels
+            else _list_filter_errors(declared, wanted)
+        )
+    ]
     if isinstance(found, Quantity):
         named = found.step if found.step is not None else found.attribute
         position, end = (
@@ -272,6 +311,33 @@ def _list_name_errors(found: Reference) -> list[ExpressionProblem]:
             message = build_unknown_quantity_message(declared.name, f"{declared.name}.{named}")
             errors.insert(0, ExpressionProblem(message, position, end))
     return errors
+
+
+def _list_refused_labels(
+    found: Reference, labels: dict[str, frozenset[str]]
+) -> list[ExpressionProblem]:
+    return [
+        ExpressionProblem(
+            "A custom constraint cannot name a label yet, as "
+            f'`{found.component_type}[{wanted.key}="…"]` does. Remove `{wanted.key}` from '
+            "the filter.",
+            wanted.position,
+            wanted.end,
+        )
+        for wanted in found.filters
+        if wanted.step is None and wanted.key in labels
+    ]
+
+
+def _list_label_errors(wanted: Filter, keys: frozenset[str]) -> list[ExpressionProblem]:
+    if wanted.operator is not FilterOperator.EQUAL:
+        message = f'`{wanted.key}` names one label, so write `{wanted.key} = "…"`.'
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
+    if wanted.values[0] not in keys:
+        taken = build_name_list([f"`{key}`" for key in sorted(keys)], "or")
+        message = f"The network holds no label `{wanted.values[0]}` of `{wanted.key}`. Use {taken}."
+        return [ExpressionProblem(message, wanted.position, wanted.end)]
+    return []
 
 
 def _list_filter_errors(declared: ComponentType, wanted: Filter) -> list[ExpressionProblem]:

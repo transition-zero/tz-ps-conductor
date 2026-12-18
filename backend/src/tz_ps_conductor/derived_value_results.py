@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -17,7 +17,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expression_sql import UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
-    REFUSALS,
     Expression,
     Number,
     ParsedConstraint,
@@ -28,7 +27,6 @@ from tz_ps_expressions import (
     build_derived_shape,
     build_parsed_version_values,
     build_version_values,
-    has_a_measure_read,
     is_one_name,
     iterate_references,
     parse_derived_value,
@@ -42,7 +40,6 @@ from tz_ps_models import (
     DivisionByZeroError,
     ExpressionMode,
     FloatArray,
-    NetworkDimension,
     NetworkDocument,
     NetworkModel,
     NetworkRecord,
@@ -53,7 +50,7 @@ from tz_ps_models import (
     SeriesSelection,
     ValueKind,
 )
-from tz_ps_models.errors import LabelRequiredError
+from tz_ps_models.attribute_names import find_member_name
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -124,26 +121,6 @@ def _read_held_run_values(model: NetworkModel, query: RunValuesQuery) -> RunValu
         f"the network {model.name!r} holds no run values in memory, so the measure {measures} "
         "cannot be read from it"
     )
-
-
-def validate_no_measure_needs_a_label(
-    formulas: Iterable[str],
-    values: VersionValues | None,
-    dimensions: Sequence[NetworkDimension],
-) -> None:
-    """Raises LabelRequiredError where a formula reads a measure of a network that holds a
-    dimension. Such a network holds a set of measures for each label and none under no
-    label, so the formula would answer 0 as if it had read one."""
-    if not dimensions or values is None:
-        return
-    for formula in formulas:
-        try:
-            expression = parse_derived_value(formula)
-        except REFUSALS:
-            # Its result reports the refusal, as that of any other formula.
-            continue
-        if has_a_measure_read(expression, values.framework):
-            raise LabelRequiredError(None, dimensions[0].name)
 
 
 def build_derived_value_results(
@@ -235,6 +212,15 @@ def build_stored_version_values(
         stepped_inputs=frozenset(
             (held.identity.component_type.lower(), held.identity.attribute)
             for held in stored.series
+        ),
+        member_series=frozenset(
+            (
+                held.identity.component_type.lower(),
+                held.identity.component_name,
+                held.identity.attribute,
+            )
+            for held in stored.series
+            if find_member_name(held.identity.attribute) is not None
         ),
     )
 

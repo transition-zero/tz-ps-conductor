@@ -54,6 +54,8 @@ class UnsupportedPart:
     reason: str
     position: int
     end: int
+    unlabelled_dimension: str | None = None
+    """The dimension the formula must name a label of, where that is the reason."""
 
 
 def find_unsupported_part(expression: Expression, framework: Framework) -> UnsupportedPart | None:

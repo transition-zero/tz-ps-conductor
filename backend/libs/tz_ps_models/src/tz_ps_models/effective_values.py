@@ -28,6 +28,22 @@ def validate_coordinates(
             raise UnknownLabelError(name, key)
 
 
+def validate_result_labels(
+    coordinates: Mapping[str, str], dimensions: Iterable[NetworkDimension]
+) -> None:
+    """For a read of every result of a version. Raises what ``validate_coordinates``
+    raises, and LabelRequiredError for the first dimension ``coordinates`` leaves out: a
+    network that holds a dimension holds each result once for each label and never on its
+    own."""
+    held = tuple(dimensions)
+    validate_coordinates(coordinates, held)
+    unnamed = next(
+        (dimension.name for dimension in held if dimension.name not in coordinates), None
+    )
+    if unnamed is not None:
+        raise LabelRequiredError(None, unnamed)
+
+
 def list_member_brackets(coordinates: Mapping[str, str]) -> list[str]:
     """What follows an attribute in the name of each member that can hold its value at
     ``coordinates``, as ``[scenario=high]``: one for each set of them, because a member

@@ -93,10 +93,12 @@ from tz_ps_expressions.value_source import (
 from tz_ps_expressions.version_values import (
     RunValuesReader,
     SeriesValuesReader,
+    UnlabelledReadError,
     VersionValues,
     build_parsed_version_values,
     build_stepped_inputs,
     build_version_values,
+    read_formula_labels,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -144,6 +146,7 @@ __all__ = [
     "StoredFigure",
     "TIME",
     "ValueSource",
+    "UnlabelledReadError",
     "VersionValues",
     "build_constraint_shape",
     "build_derived_shape",
@@ -153,6 +156,7 @@ __all__ = [
     "build_stepped_inputs",
     "list_outstanding_figures",
     "build_version_values",
+    "read_formula_labels",
     "build_window_text",
     "calculate_cell_count",
     "calculate_hours",

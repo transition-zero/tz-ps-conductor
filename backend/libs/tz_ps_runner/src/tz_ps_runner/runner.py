@@ -36,6 +36,7 @@ from tz_ps_models import (
     RunMeasurements,
     RunMethod,
     RunResult,
+    RunValueKind,
     RunValuesQuery,
     RunValueTable,
     RunView,
@@ -43,6 +44,7 @@ from tz_ps_models import (
     StoredVersionInput,
     VersionId,
 )
+from tz_ps_models.effective_values import validate_result_labels
 from tz_ps_ports import Executor, SolveOptionsBuilder, SolverDependencies
 
 from tz_ps_runner.errors import (
@@ -325,11 +327,15 @@ class Runner:
     def read_run_values(self, run_id: str, query: RunValuesQuery) -> RunValueTable:
         """The run values the run's version holds, as ``query`` keeps and groups them.
 
-        Raises as ``get_result`` does, and RunValuesNotKeptError where the warehouse keeps
-        none.
+        Raises as ``get_result`` does, RunValuesNotKeptError where the warehouse keeps
+        none, and what ``validate_result_labels`` raises for a read of measures: a network
+        that holds a dimension holds each measure once for each label.
         """
         key, version = self.get_authored_version(run_id)
         try:
+            if query.kind is RunValueKind.MEASURE:
+                record = self.networks.get_record(key, version_id=version)
+                validate_result_labels(query.coordinates, record.dimensions)
             return self.networks.read_run_values(key, query, version_id=version)
         except (NetworkNotFoundError, VersionNotFoundError) as gone:
             raise UnknownResultError(run_id) from gone

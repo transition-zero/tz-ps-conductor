@@ -4863,6 +4863,14 @@ export const getGetNetworkDerivedValueResultsUrl = (project: string,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -4879,6 +4887,12 @@ export const getGetNetworkDerivedValueResultsUrl = (project: string,
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export const getNetworkDerivedValueResults = async (project: string,
@@ -4936,6 +4950,12 @@ export type GetNetworkDerivedValueResultsQueryError = ErrorType<Error>
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -4955,6 +4975,12 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -4974,6 +5000,12 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -4987,6 +5019,12 @@ export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<type
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResults<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -5037,6 +5075,12 @@ export type GetNetworkDerivedValueResultsSuspenseQueryError = ErrorType<Error>
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -5050,6 +5094,12 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -5063,6 +5113,12 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -5076,6 +5132,12 @@ export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnT
  * that wrote it. With no `version`, the version `GET …/results` answers. A
  * derived value that cannot be worked out answers its problem in place of a
  * value. Only the series and measures each expression names are read.
+ *
+ * On a network that holds a dimension, `coordinate` names one label of each
+ * dimension. An input then reads the value it takes at those labels, and a
+ * result and a measure read what the solve wrote for them. A formula can name
+ * a label itself, as `Type[dimension="key"]`; one that names another label
+ * than `coordinate` does answers its problem in place of a value.
  * @summary The version's derived values, worked out from its results.
  */
 export function useGetNetworkDerivedValueResultsSuspense<TData = Awaited<ReturnType<typeof getNetworkDerivedValueResults>>, TError = ErrorType<Error>>(
@@ -5103,6 +5165,14 @@ export const getCalculateNetworkDerivedValuesUrl = (project: string,
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = ["coordinate"];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
 
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value))
@@ -5119,7 +5189,8 @@ export const getCalculateNetworkDerivedValuesUrl = (project: string,
  * `GET …/results/derived-values` works out the version's own, and saved
  * nowhere. A derived value that cannot be worked out answers its problem in
  * place of a value. `is_live` says whether the network is small enough to
- * work out on each pause in typing. Writes nothing.
+ * work out on each pause in typing. Writes nothing. `coordinate` is read as
+ * `GET …/results/derived-values` reads it.
  * @summary Work out the derived values sent from a version's results.
  */
 export const calculateNetworkDerivedValues = async (project: string,
@@ -5179,7 +5250,8 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * `GET …/results/derived-values` works out the version's own, and saved
  * nowhere. A derived value that cannot be worked out answers its problem in
  * place of a value. `is_live` says whether the network is small enough to
- * work out on each pause in typing. Writes nothing.
+ * work out on each pause in typing. Writes nothing. `coordinate` is read as
+ * `GET …/results/derived-values` reads it.
  * @summary Work out the derived values sent from a version's results.
  */
 export const useCalculateNetworkDerivedValues = <TError = ErrorType<Error>,

@@ -11,7 +11,12 @@ import logging
 from collections.abc import Sequence
 
 import tz_ps_expressions
-from tz_ps_expressions import ValueSource, find_attribute_facts
+from tz_ps_expressions import (
+    ValueSource,
+    find_attribute_facts,
+    parse_derived_value,
+    read_formula_labels,
+)
 from tz_ps_models import (
     ConstraintCheck,
     ConstraintCheckError,
@@ -100,7 +105,34 @@ def list_derived_value_problems(
     lookup = framework.find_value_lookup(model)
     if lookup is None:
         return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework)
-    return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework)
+    problems = tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework)
+    return [*problems, *_list_label_problems(model, derived_values, problems)]
+
+
+def _list_label_problems(
+    model: NetworkModel,
+    derived_values: Sequence[DerivedValue],
+    found: Sequence[ConstraintProblem],
+) -> list[ConstraintProblem]:
+    """The refusal a calculation makes of a formula that names two labels of one dimension,
+    for each formula with no error of its own, so a save keeps no formula that every read
+    refuses."""
+    labels = {
+        dimension.name: frozenset(label.key for label in dimension.labels)
+        for dimension in model.dimensions
+    }
+    refused = {problem.index for problem in _list_errors(found)}
+    problems: list[ConstraintProblem] = []
+    for index, held in enumerate(derived_values):
+        if not labels or index in refused:
+            continue
+        try:
+            read_formula_labels(parse_derived_value(held.expression), labels, {})
+        except ConstraintCheckError as refusal:
+            problems.append(
+                ConstraintProblem(index, held.name, refusal.message, refusal.position, refusal.end)
+            )
+    return problems
 
 
 def validate_expression_names(

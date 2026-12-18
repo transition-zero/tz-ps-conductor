@@ -73,6 +73,7 @@ from tz_ps_models import (
     ProjectModel,
     ProjectRecord,
     ReferencePreview,
+    RunValueKind,
     RunValuesQuery,
     RunValueTable,
     SeriesAggregate,
@@ -93,7 +94,7 @@ from tz_ps_models import (
     find_gaps,
     parse_network_no_series,
 )
-from tz_ps_models.effective_values import find_member_family
+from tz_ps_models.effective_values import find_member_family, validate_result_labels
 from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.parameter import ReferenceStrength
@@ -149,7 +150,6 @@ from tz_ps_conductor.derived_value_results import (
     build_reference_preview,
     build_stored_version_values,
     read_version_series,
-    validate_no_measure_needs_a_label,
 )
 from tz_ps_conductor.dimension_edits import (
     DimensionsCheck,
@@ -172,6 +172,7 @@ from tz_ps_conductor.errors import (
     SeriesValuesNotReadError,
     TimestepsHaveSeriesError,
     TooManyLabelsError,
+    UnlabelledFormulaError,
 )
 from tz_ps_conductor.expression_checks import (
     build_constraint_check,
@@ -1046,10 +1047,14 @@ class Project:
         self, name: str, query: RunValuesQuery, *, version_id: VersionId | None = None
     ) -> RunValueTable:
         """The run values the version holds, as ``query`` keeps and groups them. Raises
-        RunValuesNotKeptError where the warehouse keeps none."""
-        return self._warehouse.networks.read_run_values(
-            NetworkKey(project=self.name, name=name), query, version_id=version_id
-        )
+        RunValuesNotKeptError where the warehouse keeps none, and what
+        ``validate_result_labels`` raises for a read of measures: a network that holds a
+        dimension holds each measure once for each label."""
+        key = NetworkKey(project=self.name, name=name)
+        if query.kind is RunValueKind.MEASURE:
+            record = self._warehouse.networks.get_record(key, version_id=version_id)
+            validate_result_labels(query.coordinates, record.dimensions)
+        return self._warehouse.networks.read_run_values(key, query, version_id=version_id)
 
     def calculate_derived_values(
         self,
@@ -1057,16 +1062,20 @@ class Project:
         *,
         version_id: VersionId | None = None,
         derived_values: Sequence[DerivedValue] | None = None,
+        coordinates: Mapping[str, str] | None = None,
     ) -> DerivedValueResults:
         """``derived_values``, by default the version's own, worked out from the results
         of ``version_id``, by default the version ``get_results`` answers. Only the series
         and measures each expression names are read.
 
+        ``coordinates`` names the label of each dimension the version holds, and every
+        derived value is worked out at those labels: an input reads the value it takes
+        there, and a result and a measure read what the solve wrote for them.
+
         A derived value the version cannot resolve, such as one naming an attribute its
         framework lacks, answers its problem instead of cells. Raises
-        NetworkNotSolvedError for a version that holds no successful solve,
-        LabelRequiredError for a measure of a network that holds a dimension, and what
-        ``get_network`` raises.
+        NetworkNotSolvedError for a version that holds no successful solve, what
+        ``validate_result_labels`` raises, and what ``get_network`` raises.
         """
         if version_id is None:
             version_id = self._find_results_info(
@@ -1077,11 +1086,11 @@ class Project:
         record = stored.record
         if record.version.status is not NetworkStatus.SUCCEEDED:
             raise NetworkNotSolvedError(self.name, name, record.version.status.value)
+        validate_result_labels(coordinates or {}, record.dimensions)
         values = self._build_version_values(stored)
+        if values is not None:
+            values = values.build_at_labels(coordinates or {})
         held = record.derived_values if derived_values is None else tuple(derived_values)
-        validate_no_measure_needs_a_label(
-            (formula.expression for formula in held), values, record.dimensions
-        )
         return DerivedValueResults(
             record,
             build_derived_value_results(
@@ -1142,7 +1151,9 @@ class Project:
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
         InvalidValueQueryError for a query the network refuses, LabelRequiredError for a
-        formula that reads a measure of a network that holds a dimension, QueryTooLargeError,
+        formula that reads a result or a measure of a network that holds a dimension and
+        names no label of it, where the version holds the result and the formula has no
+        other problem, QueryTooLargeError,
         RunValuesNotKeptError, DerivedValuesNotSupportedError, and what ``get_network``
         raises."""
         key = NetworkKey(project=self.name, name=name)
@@ -1153,14 +1164,12 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        # A version that is not solved is left to the plan, which refuses its result read.
-        if values.is_solved:
-            validate_no_measure_needs_a_label(
-                query.expressions or (query.expression,), values, stored.record.dimensions
+        try:
+            planned = read_value_plan(
+                stored, values, query, self._projects.planned_reads, self._projects.read_limits
             )
-        planned = read_value_plan(
-            stored, values, query, self._projects.planned_reads, self._projects.read_limits
-        )
+        except UnlabelledFormulaError as refusal:
+            raise LabelRequiredError(None, refusal.dimension) from None
         return planned._replace(run_values_revision=revision)
 
     def read_planned_values(self, planned: PlannedValues) -> GroupedValues:

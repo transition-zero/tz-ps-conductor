@@ -24,6 +24,7 @@ from tz_ps_models import (
     UnknownFrameworkError,
     WorkflowRunStatus,
 )
+from tz_ps_models.errors import LabelRequiredError
 from tz_ps_models.run_values import RunValuesQuery
 from tz_ps_ports import (
     InProcessStepRecorder,
@@ -276,7 +277,8 @@ def test_a_version_saved_from_such_a_solve_gets_its_measures_for_each_stochastic
     (high,) = _read_opex({"scenario": "high"})
     assert low == pytest.approx(4 * 60.0)
     assert high == pytest.approx(4 * 100.0)
-    assert _read_opex({}) == []
+    with pytest.raises(LabelRequiredError):
+        _read_opex({})
 
 
 def test_an_infeasible_solve_with_continue_is_a_result_that_keeps_its_reason(

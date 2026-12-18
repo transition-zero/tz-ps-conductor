@@ -925,6 +925,14 @@ Changes:
 7. `over=` stays `components` or `time`.
 8. A dimension name is not a measure key. `Framework.measure_keys` defaults to every filter key today, so the default leaves dimension names out.
 
+What is built so far differs from the list in these ways:
+
+- One formula reads one label of each dimension. `VersionValues` holds the labels, and no reference holds a coordinate of its own. A filter `Type[dimension="key"]` selects no component and must name the label of the request. A formula that names two labels of one dimension is a check problem. So a formula cannot yet take the difference between two labels.
+- The derived-value routes take `coordinate`, and a values query takes the label from its formula. `values:query` and the check and preview routes take no `coordinates` of their own yet, and the stored form of a query does not include them.
+- A read of derived values that names no label is refused as a whole on a network with a value dimension (`label-required`), as section 6.2 words it for the routes. A values query whose formula reads a result or a measure and names no label answers `label-required` too, where the formula has no other problem. A calculation on a network in memory answers it as a check problem of the formula.
+- A filter on an input attribute is refused in a read at a label where a component holds a member of that attribute at the label, until change 5 is built: the filter would compare the plain value. A filter on an attribute with no member at the label answers as before. A filter on a result is refused in every read at a label, because the network holds a result once for each label.
+- A custom constraint that names a label is refused at its check and at a save.
+
 The client check in `frontend-sdk/src/expressions/check.ts` and the name checks in `frontend/src/features/expressions/names-check.ts` read dimension names from the framework description.
 
 Derived values, saved views, starting views and framework figures hold expressions. On a network with a value dimension Conductor evaluates each with the coordinates of the request, except figures (section 2.8).

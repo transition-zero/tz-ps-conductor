@@ -347,6 +347,20 @@ class InvalidFormulaError(ConductorError):
         self.field = field
 
 
+class UnlabelledFormulaError(InvalidFormulaError):
+    """A formula with no other problem that reads a result or a measure of a network that
+    holds ``dimension`` and names no label of it."""
+
+    def __init__(
+        self,
+        problems: tuple[ConstraintProblem, ...],
+        dimension: str,
+        field: str = "expression",
+    ) -> None:
+        super().__init__(problems, field)
+        self.dimension = dimension
+
+
 class ViewNotFoundError(ConductorError):
     def __init__(self, view_id: str) -> None:
         super().__init__(f"the network has no view {view_id!r}")
