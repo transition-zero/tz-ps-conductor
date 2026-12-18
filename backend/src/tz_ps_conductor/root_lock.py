@@ -10,9 +10,9 @@ from tz_ps_conductor.errors import StorageRootInUseError
 
 LOCK_FILENAME = "conductor.lock"
 
-# Windows releases the lock of a process that ended some time after it ends, so a start
-# right after a crash waits this long before it reads the root as held. flock's lock goes
-# with the process.
+# Windows frees a dead process's lock some time after the process exits, so a start right
+# after a crash retries for this long before it reads the root as held. flock's lock is
+# freed with the process.
 _RELEASE_SECONDS = 5.0 if sys.platform == "win32" else 0.0
 _RETRY_SECONDS = 0.05
 
@@ -67,8 +67,8 @@ def _read_executor_id(lock_file: BinaryIO) -> str | None:
 
 def _open_locked(root: Path, path: Path) -> BinaryIO:
     lock_file = path.open("a+b")
-    deadline = time.monotonic() + _RELEASE_SECONDS
     try:
+        deadline = time.monotonic() + _RELEASE_SECONDS
         while True:
             # msvcrt locks from the file position, so every process must lock byte 0.
             lock_file.seek(0)

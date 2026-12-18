@@ -6,7 +6,6 @@ import sys
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, BinaryIO
 
 import pytest
@@ -136,52 +135,80 @@ def test_a_backend_that_fails_to_lock_closes_the_lock_file(
     assert [lock_file.closed for lock_file in opened] == [True]
 
 
+class _Clock:
+    """Moves only when the lock sleeps, so a stalled runner cannot use up the wait before a
+    retry. A sleep past ``limit`` fails, so a lock that never stops waiting cannot hang."""
+
+    def __init__(self, limit: float) -> None:
+        self.now = 0.0
+        self._limit = limit
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+        if self.now > self._limit:
+            raise AssertionError(f"the lock slept past {self._limit} seconds")
+
+
+_WAIT_SECONDS = 1.0
+_CLOCK_LIMIT_SECONDS = _WAIT_SECONDS + 2 * root_lock._RETRY_SECONDS
+# A retry that does not sleep leaves the clock where it is, so only a count of the attempts
+# ends it.
+_MOST_ATTEMPTS = round(_WAIT_SECONDS / root_lock._RETRY_SECONDS) + 2
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    fake = _Clock(_CLOCK_LIMIT_SECONDS)
+    monkeypatch.setattr(root_lock, "time", fake)
+    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", _WAIT_SECONDS)
+    return fake
+
+
 def test_a_lock_waits_for_the_os_to_release_the_lock_of_a_holder_that_ended(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: _Clock
 ) -> None:
     # Arrange
+    released_at = _WAIT_SECONDS / 2
     attempts: list[int] = []
 
-    def _lock_on_the_third_attempt(fileno: int) -> None:
+    def _lock_once_the_clock_passes_the_release(fileno: int) -> None:
         attempts.append(fileno)
-        if len(attempts) < 3:
+        assert len(attempts) <= _MOST_ATTEMPTS
+        if clock.now < released_at:
             raise PermissionError(errno.EACCES, "Permission denied")
 
-    monkeypatch.setattr(root_lock, "_lock", _lock_on_the_third_attempt)
-    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", TIMEOUT_SECONDS)
+    monkeypatch.setattr(root_lock, "_lock", _lock_once_the_clock_passes_the_release)
 
     # Act
     lock = RootLock(tmp_path, tmp_path / "state")
 
     # Assert
     lock.stop()
-    assert len(attempts) == 3
+    assert released_at <= clock.now < released_at + 2 * root_lock._RETRY_SECONDS
 
 
 def test_a_lock_refuses_a_root_whose_lock_outlasts_the_wait_for_its_release(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clock: _Clock
 ) -> None:
     # Arrange
-    # A clock that moves only when the lock sleeps, so a stalled runner cannot use up the
-    # wait before a retry.
-    now = [0.0]
-
-    def _sleep(seconds: float) -> None:
-        now[0] += seconds
+    attempts: list[int] = []
 
     def _refuse(fileno: int) -> None:
+        attempts.append(fileno)
+        assert len(attempts) <= _MOST_ATTEMPTS
         raise PermissionError(errno.EACCES, "Permission denied")
 
     monkeypatch.setattr(root_lock, "_lock", _refuse)
-    monkeypatch.setattr(root_lock, "_RELEASE_SECONDS", 1.0)
-    monkeypatch.setattr(root_lock, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=_sleep))
 
     # Act
     with pytest.raises(StorageRootInUseError):
         RootLock(tmp_path, tmp_path / "state")
 
     # Assert
-    assert now[0] >= 1.0
+    assert _WAIT_SECONDS <= clock.now < _CLOCK_LIMIT_SECONDS
 
 
 def test_a_lock_names_the_executor_of_a_holder_that_ended_without_its_stop(
