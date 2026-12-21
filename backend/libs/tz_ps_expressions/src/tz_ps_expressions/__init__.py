@@ -26,7 +26,12 @@ from tz_ps_expressions._checks import (
     validate_derived_measures,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._functions import list_run_level_built_ins
+from tz_ps_expressions._functions import (
+    FunctionSignature,
+    list_function_signatures,
+    list_run_level_built_ins,
+    read_grammar,
+)
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
 from tz_ps_expressions._tree import (
     Call,
@@ -110,6 +115,9 @@ __all__ = [
     "Formula",
     "find_formula",
     "list_run_level_built_ins",
+    "FunctionSignature",
+    "list_function_signatures",
+    "read_grammar",
     "is_measure",
     "iterate_built_in_expansions",
     "list_built_in_expansions",

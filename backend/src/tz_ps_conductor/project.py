@@ -1979,12 +1979,18 @@ class Project:
         )
 
     def check_constraints(
-        self, name: str, constraints: Sequence[CustomConstraint]
+        self,
+        name: str,
+        constraints: Sequence[CustomConstraint],
+        *,
+        version_id: VersionId | None = None,
     ) -> ConstraintCheck:
-        """Check ``constraints`` against the current version of one of this project's
-        networks, as a save would, warnings included, and write nothing. No series is read.
-        Raises ConstraintsNotSupportedError for a framework that takes none."""
-        stored = self._warehouse.networks.get_document(NetworkKey(project=self.name, name=name))
+        """Check ``constraints`` against a version of one of this project's networks, the
+        current one by default, as a save would, warnings included, and write nothing. No
+        series is read. Raises ConstraintsNotSupportedError for a framework that takes none."""
+        stored = self._warehouse.networks.get_document(
+            NetworkKey(project=self.name, name=name), version_id=version_id
+        )
         return build_constraint_check(_build_model_for_check(stored), constraints)
 
     def list_checked_derived_values(

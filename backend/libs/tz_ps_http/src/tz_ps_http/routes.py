@@ -60,7 +60,6 @@ from tz_ps_models import (
     AuthoringStep,
     ComponentSelection,
     ComponentType,
-    ConstraintCheck,
     ConstraintsNotSupportedError,
     CopiedFrom,
     CustomConstraint,
@@ -234,6 +233,7 @@ from tz_ps_http.component_checks import (
     validate_no_series,
 )
 from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.constraint_check_bodies import build_constraint_check_body
 from tz_ps_http.correlation import build_request_note, get_correlation_id
 from tz_ps_http.derived_value_results import (
     LiveEvaluationLimits,
@@ -1005,40 +1005,7 @@ def check_network_constraints(
         check = holder.check_constraints(name, sent)
     else:
         check = _build_draft_network(holder, name, body.draft).build_constraint_check(sent)
-    return schemas.ConstraintCheck(
-        constraints=[
-            _build_checked_constraint(index, constraint.name, check)
-            for index, constraint in enumerate(sent)
-        ]
-    )
-
-
-def _build_checked_constraint(
-    index: int, name: str, check: ConstraintCheck
-) -> schemas.CheckedConstraint:
-    return schemas.CheckedConstraint(
-        name=name,
-        problems=[
-            schemas.ConstraintCheckProblem(
-                severity=problem.severity,
-                message=problem.message,
-                position=problem.position,
-                end=problem.end,
-            )
-            for problem in check.problems
-            if problem.index == index
-        ],
-        quantities=[
-            schemas.QuantityMatchCount(
-                quantity=count.quantity,
-                position=count.position,
-                variables=count.variables,
-                constants=count.constants,
-            )
-            for count in check.quantities
-            if count.index == index
-        ],
-    )
+    return build_constraint_check_body(sent, check)
 
 
 @router.post(

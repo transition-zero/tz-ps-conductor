@@ -364,6 +364,12 @@ class Framework(Protocol):
         return ConstraintVocabulary()
 
     @property
+    def constraint_examples(self) -> tuple[str, ...]:
+        """Whole constraints, each of which a network of this framework may hold; a test
+        checks that each passes the save's check with no error."""
+        return ()
+
+    @property
     def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
         """The keys a run's measures may be grouped and filtered by besides a component's
         type and name, each with the component fields it reads, the first one a component

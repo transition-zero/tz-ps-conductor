@@ -391,6 +391,15 @@ The owner chose each shape on 2026-12-08.
   compares it, so `CAP` replaces or removes `cap`. The tool reads the list at
   `expected_version_id` and writes the list that results at that version, so a change
   that lands between the two is refused by the warehouse.
+- `update_constraints` takes `dry_run`, `false` by default (#3410). With `true` it checks
+  the list the edit would leave as a save would, through `Project.check_constraints`,
+  writes no version, and answers `checked`: each constraint of that list with its errors
+  and warnings, their positions, and how many components each quantity matches. The
+  version fields name the version checked, with `created` false. The tool and
+  `POST …/constraints:check` build that body with one function. A client that asks the
+  user before each write asks before each check too, because MCP annotations describe a
+  whole tool; a read-only `check_constraints` tool would avoid that, but costs about 2,800
+  bytes of the tool list.
 - `read_input_series` reads one input attribute of up to 20 named components over a
   window of at most 500 timesteps, with the limits and the value cap of
   `read_output_series`. It refuses an attribute the type does not declare, and names the
@@ -538,8 +547,12 @@ a view and a client's own code read, and a tool with an output shape must answer
 
 `tools/list` holds at most 130,000 bytes (owner, 2026-12-09), and `test_mcp_tools.py`
 fails a list that holds more. No client measured so far caps the list, but a client holds all of it in the
-context of every session. With every tool registered the list holds 127,310 bytes: the
-output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The limit is
+context of every session. With every tool registered the list holds 128,757 bytes: the
+output shapes are 46% of it, the input shapes 24% and the descriptions 25%. The
+`expressions` resource took the measures and example charts out of the description of
+`show_chart`'s `expression` (−1,161 bytes), and `dry_run` with its `checked` answer added
+1,975 bytes to `update_constraints`, so the list grew by 814 bytes. The resource itself is
+8,447 bytes for PyPSA, under `mcp.max_response_bytes`. The limit is
 there to make a new tool or a longer description a choice; raise it and this paragraph
 together.
 
@@ -574,12 +587,26 @@ under `conductor://frameworks/{framework}/`, for every framework the server regi
 | `methods` | `GET …/methods?descriptions=true`, each method with its solve options |
 | `constraint-vocabulary` | `GET …/constraint-vocabulary` |
 | `guide` | none: the framework's `Framework.guide` |
+| `expressions` | none: `Expression.g4` as it stands, each function of `functions.json`, the framework's measures, the senses a saved constraint holds, `Framework.constraint_examples` and the chart presets' formulas |
 
 The resources and the routes build each body with the same functions,
 `tz_ps_http.framework_bodies`, whole pages included, so the two cannot drift. A resource takes a component type
 by any spelling, where the route takes only its url token. An unknown framework or type is
 refused with the framework's own message. The server's instructions send the client to a
 type's resource before it writes a component of that type.
+
+The `expressions` resource (#3410) has no route. An agent writing a constraint or a chart
+formula through MCP cannot read `contracts/grammar/`, so it guessed the syntax, and each
+guess that parsed saved a version. The resource gives it the grammar as the parsers read
+it, so the two cannot drift: `make grammar` copies `Expression.g4` into
+`tz_ps_expressions/_generated/` for the wheel, and `make grammar-check` fails a stale copy.
+The grammar leaves three things to the check, which the resource adds: the function names,
+the three senses a saved constraint holds (`>`, `<` and `=` reach the parser only to be
+refused), and what each function does. It points to `constraint-vocabulary` for the
+quantities and leaves out `messages.json`, because the check answers the message that
+applies. Each framework declares its examples as `Framework.constraint_examples`. The
+instructions send a client to the resource before it writes a formula, and tell it to
+check a list with `dry_run` before it saves the list.
 
 Three prompts carry the workflows a client most often gets wrong: `build_network_from_csvs`,
 `explain_solve` and `import_network_file_prompt`, named apart from the tool it drives.
@@ -746,7 +773,9 @@ and the desktop notification are the notices the design has.
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
   and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
   `test_read_results.py`, `test_export_network.py` and `test_component_files.py` cover the
-  run, result and export tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, and
+  run, result and export tools. `test_refusals.py` holds the text of each refusal that once carried no cause. `test_mcp_reference.py` checks each framework resource against its route, that the
+  `expressions` resource holds `Expression.g4` as the file holds it, names every function
+  and fits one response, that every framework's constraint examples pass the check, and
   the prompts' arguments and links.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that

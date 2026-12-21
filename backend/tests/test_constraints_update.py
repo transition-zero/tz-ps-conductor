@@ -5,14 +5,14 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import WarehouseKind
+from tz_ps_datawarehouse import StorageConfig, VersionNotFoundError, WarehouseKind
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_models import ComponentModel, CustomConstraint, NetworkModel, ProjectModel
 from tz_ps_testing.held_statements import set_duckdb_refusal_outside_held_statements
 
 from tz_ps_conductor import Network, Project
-from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_warehouse
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_config, get_warehouse
 
 _TIMESTEP_COUNTS = (3, 600)
 """600 is past the 512 values a stored version keeps in its document, so those series sit
@@ -89,6 +89,24 @@ def test_the_check_counts_matches_and_reads_no_series(
     # Assert
     assert check.problems == ()
     assert [(each.variables, each.constants) for each in check.quantities] == [(1, 1)]
+
+
+def test_the_check_reads_the_version_it_names(project: Project) -> None:
+    # Arrange
+    named = project.get_network_record("baseline").version.version_id
+    network = project.get_network("baseline")
+    network.remove_component("Generator", "gas")
+    project.save_network(network, title="remove gas")
+
+    # Act
+    if get_config(StorageConfig).warehouse_kind == WarehouseKind.NON_VERSIONED:
+        with pytest.raises(VersionNotFoundError):
+            project.check_constraints("baseline", _CONSTRAINTS, version_id=named)
+        return
+    check = project.check_constraints("baseline", _CONSTRAINTS, version_id=named)
+
+    # Assert
+    assert [(count.variables, count.constants) for count in check.quantities] == [(1, 1)]
 
 
 def _read_input_series(project: Project) -> dict[tuple[str, str], tuple[object, ...]]:
