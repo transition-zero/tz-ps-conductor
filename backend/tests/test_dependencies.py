@@ -70,6 +70,7 @@ from tz_ps_conductor.dependencies import (
     stop_persistence,
     stop_runner,
 )
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.figures_backfill import FIGURES_JOB
 from tz_ps_conductor.logging_config import FileLoggingConfig, configure_logging
@@ -1395,3 +1396,40 @@ def test_the_projects_a_root_builds_hold_the_config_s_read_limits(
 
     # Assert
     assert projects.read_limits == ReadLimits(3_500, 1_000)
+
+
+def test_the_projects_a_root_builds_hold_the_config_s_label_limit(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": {"max_dimension_labels": 7}})
+
+    # Act
+    projects = Project.build_default_factory()
+
+    # Assert
+    assert projects.dimension_limits == DimensionLimits(7)
+
+
+def test_a_config_that_names_no_label_limit_takes_100_labels_in_a_dimension(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {})
+
+    # Act
+    projects = Project.build_default_factory()
+
+    # Assert
+    assert projects.dimension_limits == DimensionLimits(100)
+
+
+def test_a_label_limit_below_1_is_refused(
+    monkeypatch: pytest.MonkeyPatch, write_config: WriteConfig, tmp_path: Path
+) -> None:
+    # Arrange
+    _use_config(monkeypatch, write_config, tmp_path, {"storage": {"max_dimension_labels": 0}})
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="max_dimension_labels"):
+        Project.build_default_factory()

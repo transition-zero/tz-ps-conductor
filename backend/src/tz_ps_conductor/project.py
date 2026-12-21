@@ -55,6 +55,8 @@ from tz_ps_models import (
     FloatArray,
     GroupedValues,
     InvalidConstraintsError,
+    InvalidDimensionsError,
+    NetworkDimension,
     NetworkDocument,
     NetworkExport,
     NetworkKey,
@@ -128,6 +130,7 @@ from tz_ps_conductor.component_edits import (
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
+    get_dimension_limits,
     get_export_executor,
     get_parsed_networks,
     get_planned_reads,
@@ -141,6 +144,7 @@ from tz_ps_conductor.derived_value_results import (
     build_stored_version_values,
     read_version_series,
 )
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
     DerivedValuesNotSupportedError,
@@ -216,11 +220,13 @@ class Project:
         parsed_networks: ParsedNetworks | None = None,
         planned_reads: PlannedReads[PlannedRead] | None = None,
         read_limits: ReadLimits | None = None,
+        dimension_limits: DimensionLimits | None = None,
     ) -> ProjectFactory:
         held = ParsedNetworks() if parsed_networks is None else parsed_networks
         planned = PlannedReads[PlannedRead]() if planned_reads is None else planned_reads
         limits = ReadLimits() if read_limits is None else read_limits
-        return ProjectFactory(warehouse, staging_space, held, planned, limits)
+        labels = DimensionLimits() if dimension_limits is None else dimension_limits
+        return ProjectFactory(warehouse, staging_space, held, planned, limits, labels)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
@@ -230,6 +236,7 @@ class Project:
             get_parsed_networks(),
             get_planned_reads(),
             get_read_limits(),
+            get_dimension_limits(),
         )
 
     @classmethod
@@ -1978,6 +1985,41 @@ class Project:
             expected_version_id=current,
         )
 
+    def update_dimensions(
+        self,
+        name: str,
+        dimensions: Iterable[NetworkDimension],
+        *,
+        title: str,
+        description: str = "",
+        expected_version_id: VersionId | None = None,
+    ) -> VersionInfo:
+        """Replace the dimensions of one of this project's networks, as the
+        ``Network.dimensions`` setter does, dropping the results. The dimensions already
+        held write nothing and answer the current version, even to a stale
+        ``expected_version_id``.
+
+        A stale ``expected_version_id`` raises VersionConflictError before the dimensions
+        are checked. Raises InvalidDimensionsError before anything is written, and
+        InvalidNetworkValuesError while a component holds a member of a label the new
+        dimensions leave out.
+        """
+        network = self.get_network(name)
+        current = network.version_info
+        assert current is not None
+        held = tuple(dimensions)
+        if held == network.dimensions:
+            return current
+        if expected_version_id is not None and expected_version_id != current.version_id:
+            raise VersionConflictError(
+                NetworkKey(project=self.name, name=name), expected_version_id, current.version_id
+            )
+        network.dimensions = held
+        network.validate()
+        return self.save_network(
+            network, title=title, description=description, expected_version_id=current.version_id
+        )
+
     def check_constraints(
         self, name: str, constraints: Sequence[CustomConstraint]
     ) -> ConstraintCheck:
@@ -2181,6 +2223,11 @@ class Project:
         ``parent_version_id`` is still current, and it never raises VersionConflictError. A
         replay of ``authored_by`` answers the version it saved."""
         network.validate()
+        try:
+            self._validate_changed_label_counts(network, name, parent_version_id)
+        except InvalidDimensionsError:
+            if not self._holds_version_authored_by(name, authored_by):
+                raise
         return self._warehouse.networks.update(
             NetworkKey(project=self.name, name=name),
             StepSave(network.model, authored_by),
@@ -2194,6 +2241,13 @@ class Project:
         """Leaves ``network`` as it was. A replay of ``authored_by`` answers the version it
         saved; any other holder of ``name`` raises NetworkAlreadyExistsError."""
         network.validate()
+        try:
+            self._projects.dimension_limits.validate_label_counts(network.dimensions)
+        except InvalidDimensionsError:
+            # A name already held takes no write: the add below answers a replay with the
+            # version it saved, and raises for any other holder.
+            if not self._warehouse.networks.exists(NetworkKey(project=self.name, name=name)):
+                raise
         copied = network.model.model_copy()
         copied.project_name = self.name
         copied.name = name
@@ -2261,6 +2315,9 @@ class Project:
                 "own save can write it"
             )
         network.model.validate_snapshot_weightings()
+        network.model.validate_dimensions()
+        network.model.validate_members()
+        self._validate_changed_label_counts(network, network.name, parent_version_id)
         if network.project_name not in ("", self.name):
             raise ProjectMismatchError(
                 f"network belongs to project {network.project_name!r}, not {self.name!r}"
@@ -2286,6 +2343,33 @@ class Project:
         network._set_saved_version(info)
         network._set_projects(self._projects)
         return info
+
+    def _validate_changed_label_counts(
+        self, network: Network, name: str, parent_version_id: VersionId | None
+    ) -> None:
+        """The limit refuses a change of the dimensions only: a network stored above a
+        limit lowered since must still save an edit that leaves its dimensions alone."""
+        limits = self._projects.dimension_limits
+        try:
+            limits.validate_label_counts(network.dimensions)
+        except InvalidDimensionsError:
+            if not self._holds_dimensions(network, name, parent_version_id):
+                raise
+
+    def _holds_version_authored_by(self, name: str, authored_by: AuthoringStep) -> bool:
+        if not self._warehouse.networks.exists(NetworkKey(project=self.name, name=name)):
+            return False
+        return any(version.authoring_step == authored_by for version in self.list_versions(name))
+
+    def _holds_dimensions(self, network: Network, name: str, version_id: VersionId | None) -> bool:
+        key = NetworkKey(project=self.name, name=name)
+        if version_id is None or not self._warehouse.networks.exists(key):
+            return False
+        stored = self._warehouse.networks.get_document(key, version_id=version_id).document
+        held = tuple(
+            NetworkDimension.model_validate(each) for each in stored.get("dimensions") or ()
+        )
+        return held == network.dimensions
 
     def _write(
         self,
@@ -2459,6 +2543,7 @@ class ProjectFactory:
     parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
     planned_reads: PlannedReads[PlannedRead] = field(default_factory=PlannedReads)
     read_limits: ReadLimits = field(default_factory=ReadLimits)
+    dimension_limits: DimensionLimits = field(default_factory=DimensionLimits)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

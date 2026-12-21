@@ -10,6 +10,8 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    DimensionRole,
+    DimensionType,
     Figure,
     FrameworkGuide,
     GroupLook,
@@ -108,6 +110,10 @@ class PyPSAFramework(Framework):
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
         return SNAPSHOT_WEIGHTING_NAMES
+
+    @property
+    def dimension_types(self) -> tuple[DimensionType, ...]:
+        return (DimensionType(name="scenario", role=DimensionRole.STOCHASTIC_SCENARIO),)
 
     def list_method_warnings(self, method: RunMethod, model: NetworkModel) -> list[MethodWarning]:
         return list_method_warnings(method, model)

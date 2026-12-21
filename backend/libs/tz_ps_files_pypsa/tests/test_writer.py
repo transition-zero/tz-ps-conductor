@@ -313,6 +313,7 @@ _NETWORK_FIELDS_THE_WHOLE_DOCUMENT_LEAVES_OUT = frozenset(
         "project_name",  # a file is in no project, so an import puts the network where asked
         "status",  # nobody solved this network, so it reports the default status
         "metadata",  # the objective sits here, and this network has none
+        "dimensions",  # the writer carries no dimension yet, so a file gives none back
     }
 )
 

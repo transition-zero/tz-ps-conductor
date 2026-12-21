@@ -36,6 +36,8 @@ from pydantic import (
 from pydantic.fields import FieldInfo
 from pydantic_core import InitErrorDetails
 
+from tz_ps_models.attribute_names import MemberName
+from tz_ps_models.dimensions import find_declared_member_name
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeCollisionError,
@@ -1290,12 +1292,30 @@ class ComponentType(NamedModel):
 
     def find_parameter_type(self, attribute: str) -> ParameterType | None:
         """The declared field named exactly ``attribute``, else the base field of the
-        first family whose pattern matches it in full, else None."""
+        first family whose pattern matches it in full, else the field a member names, else
+        None.
+
+        A member is ``family[dimension=key]`` where the framework declares every dimension
+        named. A port family of Calliope has that form too, so a name that holds any other
+        word in the dimension's place is never a member: one a port family does not match
+        stays undeclared, and so writable, whatever its base."""
         declared = self._parameter_types_by_name.get(attribute)
         if declared is not None:
             return declared
         family = self._find_family(attribute)
-        return None if family is None else self._parameter_types_by_name.get(family.base)
+        if family is not None:
+            return self._parameter_types_by_name.get(family.base)
+        member = self._find_member_name(attribute)
+        return None if member is None else self.find_parameter_type(member.family)
+
+    def _find_member_name(self, attribute: str) -> MemberName | None:
+        if "[" not in attribute:
+            return None
+        from tz_ps_models.framework import Framework
+
+        if not Framework.is_registered(self.framework_name):
+            return None
+        return find_declared_member_name(attribute, self.framework.dimension_types)
 
     def find_reference(self, attribute: str) -> FieldReference | None:
         if attribute in self._parameter_types_by_name:
@@ -1331,7 +1351,10 @@ class ComponentType(NamedModel):
             found = memo[attribute]
         except KeyError:
             found = self.find_parameter_type(attribute)
-            if len(memo) < MEMOISED_NAME_LIMIT:
+            # Whether a name in brackets is a member depends on the framework registry,
+            # which this memo is not keyed on, so a miss for one is asked again.
+            is_settled = found is not None or "[" not in attribute
+            if is_settled and len(memo) < MEMOISED_NAME_LIMIT:
                 memo[attribute] = found
         return found is not None and found.is_output_field
 

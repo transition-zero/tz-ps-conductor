@@ -69,6 +69,7 @@ from tz_ps_conductor.capabilities import (
     build_workflow_runs,
 )
 from tz_ps_conductor.compute_config import SOLVE_PROCESS_DIRECTORY, ComputeConfig, MemoryLimits
+from tz_ps_conductor.dimension_limits import DimensionLimits
 from tz_ps_conductor.durability import (
     DurableRunnerDependencies,
     start_durable_runner,
@@ -118,6 +119,7 @@ _object_store: ObjectStore | None = None
 _parsed_networks: ParsedNetworks | None = None
 _planned_reads: PlannedReads[PlannedRead] | None = None
 _read_limits: ReadLimits | None = None
+_dimension_limits: DimensionLimits | None = None
 _read_budget: ReadBudget | None = None
 _measures_retry_token: str | None = None
 _root_lock: RootLock | None = None
@@ -370,6 +372,18 @@ def build_read_limits(storage: StorageConfig) -> ReadLimits:
     return ReadLimits(storage.read_memory_budget_bytes, storage.duckdb_memory_limit_bytes)
 
 
+def get_dimension_limits() -> DimensionLimits:
+    global _dimension_limits
+    with _lock:
+        if _dimension_limits is None:
+            _dimension_limits = build_dimension_limits(get_config(StorageConfig))
+        return _dimension_limits
+
+
+def build_dimension_limits(storage: StorageConfig) -> DimensionLimits:
+    return DimensionLimits(storage.max_dimension_labels)
+
+
 def get_read_budget() -> ReadBudget:
     """One per process. A value query waits here for its bytes before its storage reads, so
     a read that does not fit waits without holding a thread."""
@@ -448,7 +462,7 @@ def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _parsed_networks, _planned_reads, _read_limits, _read_budget
-    global _measures_retry_token
+    global _measures_retry_token, _dimension_limits
     global _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
@@ -466,6 +480,7 @@ def clear_dependencies() -> None:
                 _parsed_networks = None
                 _planned_reads = None
                 _read_limits = None
+                _dimension_limits = None
                 _read_budget = None
                 _measures_retry_token = None
                 _workflow_engine = None
@@ -614,6 +629,7 @@ def _build_project_factory() -> ProjectFactory:
         get_parsed_networks(),
         get_planned_reads(),
         get_read_limits(),
+        get_dimension_limits(),
     )
 
 
