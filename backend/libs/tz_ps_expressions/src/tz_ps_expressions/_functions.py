@@ -62,13 +62,13 @@ def read_grammar() -> str:
     return files("tz_ps_expressions._generated").joinpath("Expression.g4").read_text("utf-8")
 
 
-def list_function_signatures() -> tuple[FunctionSignature, ...]:
+def list_function_signatures() -> list[FunctionSignature]:
     """Every function of the language, in the order the table declares them; no alias."""
-    return tuple(
+    return [
         signature
         for name in _load_table()["functions"]
         if (signature := find_function(name)) is not None
-    )
+    ]
 
 
 def normalise_function_name(name: str) -> str:

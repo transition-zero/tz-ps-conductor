@@ -352,7 +352,7 @@ def add_edit_tools(server: MCPServer, import_folder: Path) -> None:
                 network, record.constraints, set or [], remove or []
             )
             if dry_run:
-                check = owner.check_constraints(network, after)
+                check = owner.check_constraints(network, after, version_id=before)
                 return {
                     **build_saved_version(owner, network, record.version, before, history),
                     "checked": build_constraint_check_body(after, check).constraints,
