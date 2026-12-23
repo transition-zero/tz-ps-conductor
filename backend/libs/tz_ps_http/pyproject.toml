@@ -18,7 +18,7 @@ dependencies = [
     "numpy>=2",
     "psutil>=7",
     # v2 is the line whose server class is MCPServer. 2.3.0 is the version the tests ran on.
-    "mcp==2.3.0",
+    "mcp==2.4.0",
 ]
 
 [dependency-groups]
