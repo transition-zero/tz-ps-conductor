@@ -45,15 +45,15 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@faker-js/faker": "10.6.0",
-    "@tanstack/react-query": "5.108.7",
+    "@tanstack/react-query": "5.108.9",
     "@types/node": "24.19.5",
-    "@types/react": "19.3.3",
-    "antlr-ng": "1.0.10",
-    "msw": "3.0.10",
-    "orval": "8.53.0",
+    "@types/react": "19.3.4",
+    "antlr-ng": "1.0.11",
+    "msw": "3.0.12",
+    "orval": "8.54.0",
     "react": "19.3.1",
-    "typescript": "7.0.2",
-    "vite": "8.4.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   }
 }
