@@ -9,11 +9,11 @@ importers:
   .:
     dependencies:
       antlr4-c3:
-        specifier: 3.4.4
-        version: 3.4.4
+        specifier: 3.5.1
+        version: 3.5.1
       antlr4ng:
-        specifier: 3.0.16
-        version: 3.0.16
+        specifier: 3.1.0
+        version: 3.1.0
     devDependencies:
       '@biomejs/biome':
         specifier: 2.6.11
@@ -939,14 +939,17 @@ packages:
     resolution: {integrity: sha512-fw3NdsQP3dabuZrDhKAMewrBsY5KSAcMrvhWBVDmHYegv5D51pypzCYK1PpjaRVKcVeP/5xKfqJY31TvXACOdA==}
     hasBin: true
 
-  antlr4-c3@3.4.4:
-    resolution: {integrity: sha512-ixp1i17ypbRzZnffdarIfCVEXJwPydtDt61SHMGkc+UCD7rrbfvHESTMTgx8jFhUgKAgcHyt9060kQ8nU3vlxA==}
+  antlr4-c3@3.5.1:
+    resolution: {integrity: sha512-KpXWC5E+z5PXYv3SQCl9jXQwAbJDPbrUd9Lid2BKQCOvYeswqomajMCYN6e/mWggawsnR1ralE7RJKkktj/6yg==}
 
   antlr4ng@3.0.15:
     resolution: {integrity: sha512-VELFqTfcpGI2bj6ScMWuxM3FI6HOsojrgmnw3cCbUtsQ1DNOq32wJsjOt7vLvfIniyyuE1DIYegGcuFmn+jgyw==}
 
   antlr4ng@3.0.16:
     resolution: {integrity: sha512-DQuJkC7kX3xunfF4K2KsWTSvoxxslv+FQp/WHQZTJSsH2Ec3QfFmrxC3Nky2ok9yglXn6nHM4zUaVDxcN5f6kA==}
+
+  antlr4ng@3.1.0:
+    resolution: {integrity: sha512-1C7bvHH80A/GLeHHYokbSL21cttz3FMgE0Sm07nzMHt7cOn9hTifGGqzc/WEsZ040cv19H63rlhmSCkTU6ZGxw==}
 
   argparse@2.0.1:
     resolution: {integrity: sha512-8+9WqebbFzpX9OR+Wa6O29asIogeRMzcGtAINdpMHHyAg10f05aSFVBbcEqGf/PXw1EjAZ+q2/bEBg3DvurK3Q==}
@@ -2213,13 +2216,15 @@ snapshots:
       stringtemplate4ts: 1.0.9
       unicode-properties: 1.4.1
 
-  antlr4-c3@3.4.4:
+  antlr4-c3@3.5.1:
     dependencies:
-      antlr4ng: 3.0.16
+      antlr4ng: 3.1.0
 
   antlr4ng@3.0.15: {}
 
   antlr4ng@3.0.16: {}
+
+  antlr4ng@3.1.0: {}
 
   argparse@2.0.1: {}
 
